@@ -102,6 +102,51 @@ endif()
 # Build
 # ~~~
 
+add_library(vgmtransvaluecore STATIC)
+vgmtrans_enable_project_warnings(vgmtransvaluecore)
+target_sources(vgmtransvaluecore
+  PRIVATE
+    core/Export.cpp
+    core/FormatModule.cpp
+    core/MidiExporter.cpp
+    core/Model.cpp
+    core/PerformanceLowerer.cpp
+    core/ProjectSession.cpp
+    core/SampleDecoder.cpp
+    core/Source.cpp
+  PUBLIC
+    FILE_SET HEADERS
+    BASE_DIRS .
+    FILES
+      core/CoreTypes.h
+      core/Export.h
+      core/FormatModule.h
+      core/MidiExporter.h
+      core/Model.h
+      core/PerformanceLowerer.h
+      core/ProjectSession.h
+      core/SampleDecoder.h
+      core/Source.h
+)
+target_include_directories(vgmtransvaluecore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(vgmtransvaluecore PUBLIC cxx_std_20)
+
+add_library(vgmtransvalueformats STATIC)
+vgmtrans_enable_project_warnings(vgmtransvalueformats)
+target_sources(vgmtransvalueformats
+  PRIVATE
+    formats/CapcomSnes/CapcomSnesModule.cpp
+    formats/CapcomSnes/CapcomSnesProfile.cpp
+  PUBLIC
+    FILE_SET HEADERS
+    BASE_DIRS .
+    FILES
+      formats/CapcomSnes/CapcomSnesModule.h
+      formats/CapcomSnes/CapcomSnesProfile.h
+)
+target_link_libraries(vgmtransvalueformats PUBLIC vgmtransvaluecore)
+target_compile_features(vgmtransvalueformats PUBLIC cxx_std_20)
+
 add_library(vgmtranscore OBJECT)
 vgmtrans_enable_project_warnings(vgmtranscore)
 target_sources(vgmtranscore
@@ -563,7 +608,7 @@ configure_file("version.h.in" "version.h")
 target_include_directories(vgmtranscore PUBLIC ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(
   vgmtranscore
-  PUBLIC spdlog::spdlog unarr ZLIB::ZLIB minizip mio chdr-static nlohmann_json::nlohmann_json
+  PUBLIC vgmtransvalueformats vgmtransvaluecore spdlog::spdlog unarr ZLIB::ZLIB minizip mio chdr-static nlohmann_json::nlohmann_json
 )
 target_compile_features(vgmtranscore PUBLIC cxx_std_20)
 
