@@ -1685,10 +1685,13 @@ void sequenceVmStartsDormantStreamsAndInterruptsWaits() {
       .runtime = {.execute = [](const SourceCommand& command, std::any&, std::any&,
                                 PerformanceEmitter& out, VmApi& vm) {
         switch (command.address.value) {
-          case 0: return Effects::wait(2);
+          case 0:
+            out.note(48, 1.0, 12);
+            return Effects::wait(2);
           case 1: return vm.startStream(1, Address{100});
           case 2: return Effects::wait(3);
           case 3: return vm.startStream(1, Address{102});
+          case 4: return Effects::wait(7);
           case 100:
             out.noteOn(60, 1.0);
             out.note(67, 1.0, 30);
@@ -1706,10 +1709,11 @@ void sequenceVmStartsDormantStreamsAndInterruptsWaits() {
     appendTestCommand(caller, Address{i}, 0, {}, {}, i == 4 ? CommandFlow::end(Address{5})
                                                           : CommandFlow::fallthroughTo(Address{i + 1}));
   }
+  caller.commands.front().annotation = SourceAnnotationId{50};
   auto& child = program.tracks[1];
-  appendTestCommand(child, Address{100}, 0, {}, {}, CommandFlow::fallthroughTo(Address{101}));
+  appendTestCommand(child, Address{100}, 0, {}, {}, CommandFlow::fallthroughTo(Address{101}), SourceAnnotationId{100});
   appendTestCommand(child, Address{101}, 0, {}, {}, CommandFlow::end(Address{102}));
-  appendTestCommand(child, Address{102}, 0, {}, {}, CommandFlow::fallthroughTo(Address{103}));
+  appendTestCommand(child, Address{102}, 0, {}, {}, CommandFlow::fallthroughTo(Address{103}), SourceAnnotationId{102});
   appendTestCommand(child, Address{103}, 0, {}, {}, CommandFlow::end(Address{104}));
   const auto rendered = SequenceVm().render(program);
   const auto notes = eventsOfType<NotePerformanceEvent>(rendered.tracks[1]);
@@ -1718,6 +1722,11 @@ void sequenceVmStartsDormantStreamsAndInterruptsWaits() {
              notes[2]->header.tick == 5 && notes[2]->durationTicks == 2 &&
              rendered.tracks[1].endTick == 7,
          "stream starts must activate dormant streams at the caller tick and interrupt pending waits and notes");
+  expect(rendered.sourceSpans == std::vector<SourcePlaybackSpan>{
+             {.annotation = SourceAnnotationId{50}, .beginTick = 0, .endTick = 12},
+             {.annotation = SourceAnnotationId{100}, .beginTick = 2, .endTick = 5},
+             {.annotation = SourceAnnotationId{102}, .beginTick = 5, .endTick = 7}},
+         "a restart must clip the interrupted command's source highlight at the replacement tick and preserve the caller's");
 
   program.runtime.execute = [](const SourceCommand&, std::any&, std::any&, PerformanceEmitter&, VmApi& vm) {
     return vm.startStream(99, Address{0});

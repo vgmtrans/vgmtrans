@@ -323,6 +323,7 @@ public:
     position_ = {.command = start ? track_.commandIndex(*start) : std::optional<u32>{}};
     arrivedByControlFlow_ = true;
     visited_.clear();
+    extendedSourceSpans_.clear();
     loopStopTick_.reset();
     loopRepeats_ = 0;
     sectionEntered_ = false;
@@ -333,6 +334,11 @@ public:
 
   void startStream(Address start, u64 tick) {
     trimAt(tick, true);
+    for (const size_t index : extendedSourceSpans_) {
+      auto& span = targetSequence_.sourceSpans[index];
+      // A command executed at the restart tick still has its one-tick point highlight.
+      span.endTick = std::min(span.endTick, std::max(tick, addTicks(span.beginTick, 1)));
+    }
     beginSection(start, tick);
   }
 
@@ -525,13 +531,20 @@ private:
           endTick = std::max(endTick, channel->performance.automations[i].realization.endTick);
         }
       }
-      const size_t sourceSpanIndex = targetSequence_.sourceSpans.size();
-      targetSequence_.sourceSpans.push_back(SourcePlaybackSpan{
+      auto& spans = targetSequence_.sourceSpans;
+      const size_t sourceSpanIndex = spans.size();
+      spans.push_back(SourcePlaybackSpan{
           .annotation = command.annotation,
           .channel = command.sourceChannel,
           .beginTick = beginTick,
           .endTick = endTick,
       });
+      if (endTick > addTicks(beginTick, 1)) {
+        while (!extendedSourceSpans_.empty() && spans[extendedSourceSpans_.back()].endTick <= beginTick) {
+          extendedSourceSpans_.pop_back();
+        }
+        extendedSourceSpans_.push_back(sourceSpanIndex);
+      }
       if (channel) {
         for (auto& [_, note] : channel->activeNotes.notes) {
           if (note.eventIndex >= firstEvent) {
@@ -695,6 +708,8 @@ private:
   PerformanceSequence& targetSequence_;
   u64& outputSequence_;
   std::vector<VmChannel> channels_;
+  // Indices of this stream's multi-tick source highlights, clipped on restart.
+  std::vector<size_t> extendedSourceSpans_;
   std::any streamState_;
   std::any& programState_;
   u64 tick_ = 0;

@@ -131,8 +131,9 @@ std::optional<Layout> findLayout(ByteReader reader) {
     }
     // Masoukishin removed the duration/tempo reset in the infinite-loop arm.
     const std::array<u8, 6> reset{0xe8, 0, 0xc4, 0x0f, 0xc4, 0x0e};
-    const auto found = findBytes(reader, reset, handler(0x75));
-    layout.resetTempoAtLoop = found && *found < handler(0x75) + 64;
+    const u32 loopHandler = handler(0x75);
+    const auto found = findBytes(reader, reset, loopHandler);
+    layout.resetTempoAtLoop = found && *found < loopHandler + 64;
   }
 
   if (const auto song = findBytePattern(reader, kSong)) {
