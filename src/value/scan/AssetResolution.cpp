@@ -146,10 +146,12 @@ private:
         continue;
       }
       // Banks are used once. Pools can be used at several distinct placements.
-      if (std::is_same_v<Provider, SamplePoolAsset> ||
-          std::ranges::find(resolved.targets, target.asset, &DependencyTarget::asset) == resolved.targets.end()) {
-        resolved.targets.push_back(target);
+      if constexpr (!std::is_same_v<Provider, SamplePoolAsset>) {
+        if (std::ranges::find(resolved.targets, target.asset, &DependencyTarget::asset) != resolved.targets.end()) {
+          continue;
+        }
       }
+      resolved.targets.push_back(target);
     }
   }
 
