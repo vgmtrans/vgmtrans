@@ -190,6 +190,7 @@ private:
 // global loop checkpoint. Musical state and the running clock remain separate.
 struct StreamPosition {
   std::optional<u32> command;
+  std::optional<Address> pendingStart;  // Enter this section after pendingTicks, without ticking the driver.
   u32 pendingTicks = 0;
   u32 tickCommand = 0;
   bool delayedCommand = false;
@@ -236,13 +237,15 @@ public:
   VmStreamExecutor(const VmStreamExecutor&) = delete;
   VmStreamExecutor(VmStreamExecutor&&) = default;
 
-  [[nodiscard]] bool active() const noexcept { return position_.command.has_value() || position_.pendingTicks != 0; }
+  [[nodiscard]] bool active() const noexcept {
+    return position_.command || position_.pendingStart || position_.pendingTicks != 0;
+  }
   [[nodiscard]] u64 tick() const noexcept { return tick_; }
   [[nodiscard]] u64 nextActionTick() const noexcept {
     if (position_.pendingTicks == 0) {
       return tick_;
     }
-    return addTicks(tick_, observesEachWaitTick() ? 1 : position_.pendingTicks);
+    return addTicks(tick_, !position_.pendingStart && observesEachWaitTick() ? 1 : position_.pendingTicks);
   }
   [[nodiscard]] std::optional<u64> loopStopTick() const noexcept { return loopStopTick_; }
   [[nodiscard]] std::optional<Effects::StreamStart> takeStreamStart() {
@@ -250,6 +253,9 @@ public:
   }
 
   [[nodiscard]] SequenceCoordinatorSignal executeNext() {
+    if (position_.pendingStart) {
+      enterStream(*position_.pendingStart, addTicks(tick_, position_.pendingTicks));
+    }
     if (!sectionEntered_ && position_.command && executedCommands_ < behavior_.commandLimit) {
       sectionEntered_ = true;
       if (sequenceRuntime_.beginStreamSection) {
@@ -332,14 +338,10 @@ public:
     }
   }
 
-  void startStream(Address start, u64 tick) {
-    trimAt(tick, true);
-    for (const size_t index : extendedSourceSpans_) {
-      auto& span = targetSequence_.sourceSpans[index];
-      // A command executed at the restart tick still has its one-tick point highlight.
-      span.endTick = std::min(span.endTick, std::max(tick, addTicks(span.beginTick, 1)));
-    }
-    beginSection(start, tick);
+  void scheduleStart(Address start, u64 tick, u32 delayTicks) {
+    tick_ = tick;
+    position_ = {.pendingStart = start, .pendingTicks = delayTicks};
+    loopStopTick_.reset();
   }
 
   [[nodiscard]] StreamPosition synchronizedLoopSnapshot(u64 boundary) const {
@@ -407,6 +409,16 @@ public:
 
 private:
   friend class ::vgmtrans::core::VmApi;
+
+  void enterStream(Address start, u64 tick) {
+    trimAt(tick, true);
+    for (const size_t index : extendedSourceSpans_) {
+      auto& span = targetSequence_.sourceSpans[index];
+      // A command executed at the restart tick still has its one-tick point highlight.
+      span.endTick = std::min(span.endTick, std::max(tick, addTicks(span.beginTick, 1)));
+    }
+    beginSection(start, tick);
+  }
 
   [[nodiscard]] VisitState visitState(u32 commandIndex) const {
     return {.commandIndex = commandIndex, .callStack = callStack_, .repeat = repeat_};
@@ -947,8 +959,7 @@ PerformanceSequence SequenceVm::renderImpl(const SequenceProgram& program, const
       const SequenceCoordinatorSignal signal = executors[selected].executeNext();
       if (const auto start = executors[selected].takeStreamStart()) {
         if (start->index < executors.size()) {
-          executors[start->index].startStream(start->destination,
-                                             addTicks(executors[selected].tick(), start->delayTicks));
+          executors[start->index].scheduleStart(start->destination, executors[selected].tick(), start->delayTicks);
         } else {
           target.diagnostics.push_back(Diagnostic{.severity = Severity::Warning,
                                                    .message = "Sequence stream-start index is out of range"});

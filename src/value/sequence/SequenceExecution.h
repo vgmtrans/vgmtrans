@@ -70,8 +70,8 @@ struct Effects {
   // instead of the decoded default.
   std::optional<CommandTransition> flowOverride;
 
-  // Start or replace one execution stream relative to this command's tick. The index
-  // follows SequenceProgram's track/stream order, as playlist entries do.
+  // Replace the stream's source position now and enter the destination after delayTicks.
+  // The index follows SequenceProgram's track/stream order, as playlist entries do.
   struct StreamStart {
     u32 index = 0;
     Address destination;

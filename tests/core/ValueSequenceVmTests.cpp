@@ -1734,6 +1734,43 @@ void sequenceVmStartsDormantStreamsAndInterruptsWaits() {
   expect(!SequenceVm().render(program).diagnostics.empty(), "invalid stream indexes must be diagnosed safely");
 }
 
+void synchronizedLoopRestoresTheRemainingStreamStartDelay() {
+  SequenceProgram program{
+      .runtime = {
+          .beginTrackSection = [](bool first, std::any&, std::any&, PerformanceEmitter& out, VmApi&) {
+            if (out.sourceTrackNumber() == 1) out.note(first ? 60 : 62, 1.0, 1);
+          },
+          .execute = [](const SourceCommand& command, std::any&, std::any&, PerformanceEmitter&, VmApi& vm) {
+            if (command.address.value == 0) {
+              auto launch = vm.startStream(1, Address{100}, 3);
+              launch.advanceTicks = 1;
+              return launch;
+            }
+            if (command.address.value == 1) return Effects::wait(4);
+            return Effects{};
+          },
+          .tick = [](std::any&, std::any&, PerformanceEmitter& out, VmApi&) {
+            expect(out.sourceTrackNumber() != 1, "a dormant stream must not tick while awaiting its start");
+          }},
+      .tracks = {{.startAddress = Address{0}}, {.streams = {{.channels = {1}, .initiallyActive = false}}}},
+  };
+  auto& caller = program.tracks[0];
+  appendTestCommand(caller, Address{0}, 0, {}, {}, CommandFlow::fallthroughTo(Address{1}));
+  appendTestCommand(caller, Address{1}, 0, {}, {}, CommandFlow::fallthroughTo(Address{2}));
+  caller.commands.back().execution.coordinatorSignal = SequenceCoordinatorSignal::SynchronizedLoopStart;
+  appendTestCommand(caller, Address{2}, 0, {}, {}, CommandFlow::end(Address{3}));
+  caller.commands.back().execution.coordinatorSignal = SequenceCoordinatorSignal::SynchronizedLoopEnd;
+  appendTestCommand(program.tracks[1], Address{100}, 0, {}, {}, CommandFlow::end(Address{101}));
+
+  // The loop spans [1, 5). Its checkpoint has two ticks left until the child enters.
+  const auto rendered = SequenceVm(SequenceVmOptions{.sequenceLoops = 1}).render(program);
+  const auto entries = eventsOfType<NotePerformanceEvent>(rendered.tracks[1]);
+  expect(rendered.diagnostics.empty() && entries.size() == 2 &&
+             entries[0]->header.tick == 3 && entries[0]->key == 60 &&
+             entries[1]->header.tick == 7 && entries[1]->key == 62,
+         "each loop pass must enter the child once at the scheduled offset");
+}
+
 }  // namespace
 
 void runValueSequenceVmTests() {
@@ -1776,4 +1813,5 @@ void runValueSequenceVmTests() {
   sequenceVmPairsNoteOnAndNoteOffCommands();
   sequenceVmClosesActiveNotesAtLoopCutoff();
   sequenceVmStartsDormantStreamsAndInterruptsWaits();
+  synchronizedLoopRestoresTheRemainingStreamStartDelay();
 }
