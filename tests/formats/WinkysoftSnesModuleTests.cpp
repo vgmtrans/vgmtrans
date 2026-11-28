@@ -244,6 +244,40 @@ void vibratoMatchesEmulatedPitchWords() {
   }
 }
 
+void dspNoiseNotesHaveMatchingBankPresets() {
+  Fixture melodic;
+  melodic.write(0x6000, {0x69,0x6c,0x3f, 0x30,0xc0,1,2, 0x78});
+  expect(melodic.parse().noiseRates.empty(), "FLG alone should not add noise presets to a melodic bank");
+  for (const bool initiallyEnabled : {false, true}) {
+    Fixture fixture;
+    fixture.bytes[0x7114] = 0x23;  // Initial FLG: noise clock 3.
+    fixture.bytes[0x7117] = initiallyEnabled;  // Initial NON: voice 0.
+    if (!initiallyEnabled) {
+      fixture.write(0x6000, {0x69,0xbd,1});  // Enable noise through the mirrored NON register.
+    }
+    fixture.write(initiallyEnabled ? 0x6000 : 0x6003,
+                  {0x30,0xc0,1,2, 0x69,0xec,0x3f, 0x30,0xc0,1,2, 0x78});
+    Session session;
+    session.registerFormat(module());
+    session.scanSource(session.addSource({.name = "noise.aram", .knownFormat = source_formats::kSnesAram}, fixture.bytes));
+    const auto snapshot = session.snapshot();
+    expect(snapshot.collections().size() == 1, "the noise fixture should scan as one collection");
+    const auto& collection = snapshot.collections().front();
+    const auto* bank = snapshot.asset<SoundBankAsset>(collection.inputs.banks.front().bank);
+    const auto* sequence = snapshot.asset<SequenceProgramAsset>(*collection.selection.sequence);
+    const auto performance = SequenceVm().render(sequence->program);
+    const auto notes = eventsOfType<NotePerformanceEvent>(performance.tracks[0]);
+    const std::array<u8, 2> rates{3, 31};
+    expect(bank && notes.size() == rates.size(), "fixture should produce one bank and two noise notes");
+    for (size_t i = 0; i < rates.size(); ++i) {
+      const InstrumentIdentity preset{.domain = std::string(kInstrumentDomain), .key = noiseInstrumentKey(0, rates[i])};
+      expect(notes[i]->instrument == InstrumentSelection{preset} &&
+                 std::ranges::find(bank->instruments, preset, &Instrument::identity) != bank->instruments.end(),
+             "each noise note selected through DSP registers must have a matching bank preset");
+    }
+  }
+}
+
 void pitchMultipliersAndLegatoPreserveFractionalTuning() {
   Fixture fixture;
   fixture.write(0x6000, {0x7b,0,0x72,64,0,0x70,55,0,0x35,0xc0,40,1,
@@ -327,6 +361,7 @@ void runTests() {
   lowPitchCorrectionBorrowsFromTheSemitone();
   tempoRampsUseTheCarryAndVersionSpecificCadence();
   panSequencesAndNoiseRetainTheirState();
+  dspNoiseNotesHaveMatchingBankPresets();
   vibratoMatchesEmulatedPitchWords();
   pitchMultipliersAndLegatoPreserveFractionalTuning();
   repeatsCallsAndPercussionPreserveDriverState();

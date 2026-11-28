@@ -26,6 +26,8 @@ constexpr u32 kCommandLimit = 1'000'000;
 constexpr u32 kDecodeLimit = 65536;
 constexpr u16 kLengthUnit = 125;
 constexpr size_t kRepeatDepth = 8;
+constexpr u8 kNoiseEnable = 0x3d;
+constexpr u8 kDspFlags = 0x6c;
 // Keep DSP tuning/modulation independent of the primary wheel consumed by
 // MIDI portamento when lowering a legato key change.
 constexpr PitchBendLayerId kDspPitchLayer{1};
@@ -125,7 +127,7 @@ struct Playback : SequencePlayback<TrackState> {
   void emitEcho() {
     const auto& dsp = program.dsp;
     out.reverb(ReverbPerformanceEvent{
-        .voiceMask = static_cast<u32>((dsp[0x6c] & 0x20) ? 0 : dsp[0x4d]), .send = 1.0,
+        .voiceMask = static_cast<u32>((dsp[kDspFlags] & 0x20) ? 0 : dsp[0x4d]), .send = 1.0,
         .leftGain = static_cast<s8>(dsp[0x2c]) / 128.0,
         .rightGain = static_cast<s8>(dsp[0x3c]) / 128.0,
         .delayMilliseconds = (dsp[0x7d] & 15) * 16.0,
@@ -382,10 +384,10 @@ struct Playback : SequencePlayback<TrackState> {
     const u32 channel = out.sourceTrackNumber();
     const u32 voice = channel < 8 ? channel : channel - 2;
     if (noise) {
-      program.dsp[0x3d] = static_cast<u8>(1u << voice);
-      program.dsp[0x6c] = static_cast<u8>((program.dsp[0x6c] & 0xe0) | key);
+      program.dsp[kNoiseEnable] = static_cast<u8>(1u << voice);
+      program.dsp[kDspFlags] = static_cast<u8>((program.dsp[kDspFlags] & 0xe0) | key);
     }
-    track.noise = (program.dsp[0x3d] & (1u << voice)) != 0;
+    track.noise = (program.dsp[kNoiseEnable] & (1u << voice)) != 0;
     const double soundingKey = track.noise ? 60.0 : pitchKey(dspPitch());
     // MIDI keys are integral. Keep the fractional DSP pitch in the bend so
     // later multipliers, drift, and vibrato retain the same tuning anchor.
@@ -395,7 +397,7 @@ struct Playback : SequencePlayback<TrackState> {
                                 .restartsEnvelope = retrigger, .restartsLfoPhase = retrigger};
     if (track.noise) {
       event.instrument = InstrumentIdentity{.domain = std::string(kInstrumentDomain),
-          .key = noiseInstrumentKey(track.instrument, program.dsp[0x6c] & 31)};
+          .key = noiseInstrumentKey(track.instrument, program.dsp[kDspFlags] & 31)};
     }
     out.pitchBend(bend, kDspPitchLayer);
     track.note = !retrigger && track.note.valid() ? out.continueVoice(track.note, std::move(event))
@@ -458,14 +460,13 @@ struct Playback : SequencePlayback<TrackState> {
 
   void tempo(u8 target, u8 step) { program.tempoTarget = target; program.tempoStep = step; }
 
-  void noiseOff() { program.dsp[0x3d] = 0; }
+  void noiseOff() { program.dsp[kNoiseEnable] = 0; }
 
   void dsp(u8 reg, u8 value) {
-    reg &= 0x7f;
     program.dsp[reg] = value;
     if (reg == 0x0c || reg == 0x1c) {
       out.masterLevel(masterLevel(program.dsp));
-    } else if (reg == 0x2c || reg == 0x3c || reg == 0x4d || reg == 0x6c || reg == 0x7d || reg == 0x0d) {
+    } else if (reg == 0x2c || reg == 0x3c || reg == 0x4d || reg == kDspFlags || reg == 0x7d || reg == 0x0d) {
       emitEcho();
     }
   }
@@ -607,7 +608,7 @@ void capturePanSequence(ByteReader reader, Settings& settings, u16 address) {
 }
 
 DecodedBytecodeCommand decodeCommand(ByteReader reader, Walk& walk, Settings& settings,
-                                     std::set<u8>& instruments, std::set<u8>& noiseRates,
+                                     SequenceParse& parsed, std::set<u8>& flagRates,
                                      std::vector<Diagnostic>* diagnostics,
                                      std::deque<Walk>& pending) {
   const Layout& layout = settings.layout;
@@ -646,7 +647,7 @@ DecodedBytecodeCommand decodeCommand(ByteReader reader, Walk& walk, Settings& se
       value = cursor.u8(next == 0x7d ? "velocity" : "gate");
     }
     if (walk.percussion && !noise) {
-      instruments.insert(key);
+      parsed.instruments.insert(key);
     }
     return event.invoke<&Playback::note>({key, next < 0x7f, suffix, value, noise});
   };
@@ -674,16 +675,23 @@ DecodedBytecodeCommand decodeCommand(ByteReader reader, Walk& walk, Settings& se
       }
       return event.invoke<&Playback::panPreset>({index});
     }
-    case 0x69:
-      return cursor.command("DSP Write", SequenceSemantic::State)
-          .invoke<&Playback::dsp>({cursor.u8("register", SourceValueDisplay::Hex), cursor.u8("value", SourceValueDisplay::Hex)});
+    case 0x69: {
+      auto event = cursor.command("DSP Write", SequenceSemantic::State);
+      const u8 reg = cursor.u8("register", SourceValueDisplay::Hex) & 0x7f;
+      const u8 value = cursor.u8("value", SourceValueDisplay::Hex);
+      if (cursor.ok()) {
+        if (reg == kDspFlags) flagRates.insert(value & 31);
+        if (reg == kNoiseEnable && value != 0) parsed.noiseRates.insert(layout.initialDsp[kDspFlags] & 31);
+      }
+      return event.invoke<&Playback::dsp>({reg, value});
+    }
     case 0x6a:
       return cursor.command("Vibrato Speed", SequenceSemantic::Modulation)
           .set<&TrackState::vibratoSpeed>(cursor.u8("step"));
     case 0x6b: {
       const u8 clock = cursor.u8("noise clock");
       if (clock < 0x20) {
-        noiseRates.insert(clock);
+        parsed.noiseRates.insert(clock);
         return note(clock, true);
       }
       return cursor.command("Noise Off", SequenceSemantic::State).invoke<&Playback::noiseOff>();
@@ -761,7 +769,7 @@ DecodedBytecodeCommand decodeCommand(ByteReader reader, Walk& walk, Settings& se
     case 0x7b: {
       auto event = cursor.command("Instrument", SequenceSemantic::Program);
       const u8 index = cursor.u8("instrument", SemanticOperandRole::InstrumentProgram);
-      instruments.insert(index);
+      parsed.instruments.insert(index);
       return event.invoke<&Playback::instrument>({index, false});
     }
     case 0x7c:
@@ -809,8 +817,9 @@ SequenceParse decodeSequence(ByteReader reader, const Layout& layout, const Driv
   std::deque<Walk> pending{{.channel = layout.firstTrack, .offset = layout.songStart}};
   std::set<Walk> visited;
   std::map<std::pair<u8, u32>, u8> modes;
-  std::set<u8> instruments{0};
-  std::set<u8> noiseRates;
+  SequenceParse parsed{.instruments = {0}};
+  std::set<u8> flagRates;
+  if (layout.initialDsp[kNoiseEnable] != 0) parsed.noiseRates.insert(layout.initialDsp[kDspFlags] & 31);
   while (!pending.empty() && visited.size() < kDecodeLimit) {
     Walk walk = std::move(pending.front());
     pending.pop_front();
@@ -825,7 +834,7 @@ SequenceParse decodeSequence(ByteReader reader, const Layout& layout, const Driv
       }
       continue;
     }
-    auto decoded = decodeCommand(reader, walk, *settings, instruments, noiseRates, diagnostics, pending);
+    auto decoded = decodeCommand(reader, walk, *settings, parsed, flagRates, diagnostics, pending);
     const auto& command = tracks[walk.channel].findOrAppend(std::move(decoded), begin);
     const auto transition = command.flow.defaultTransition;
     if (const auto target = command.flow.defaultDestination()) {
@@ -854,9 +863,11 @@ SequenceParse decodeSequence(ByteReader reader, const Layout& layout, const Driv
     }
     sequence.addTrack(std::move(track));
   }
-  return SequenceParse{sequence.finish(makeCompiledRuntime<Playback, ProgramState>(
-                           std::shared_ptr<const Settings>(std::move(settings)))), std::move(instruments),
-                       std::move(noiseRates)};
+  // FLG writes can change the clock from any track, even one that never plays noise itself.
+  if (!parsed.noiseRates.empty()) parsed.noiseRates.merge(flagRates);
+  parsed.program = sequence.finish(makeCompiledRuntime<Playback, ProgramState>(
+      std::shared_ptr<const Settings>(std::move(settings))));
+  return parsed;
 }
 
 }  // namespace vgmtrans::formats::winkysoft_snes
