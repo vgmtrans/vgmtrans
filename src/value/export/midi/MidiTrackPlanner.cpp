@@ -607,10 +607,10 @@ void lowerPortamento(std::vector<Diagnostic>& diagnostics, std::vector<MidiTrack
     // Allow the source's finite wheel register to quantize the declared start.
     const bool sourceEstablishesStart =
         sourceBend && std::abs(bendBaseKeyAt(*sourceNote, startTick) + *sourceBend - transition.startKey) < 0.02;
-    const auto limit = resolved.voiceFor(note->source).endLimit;
+    const auto& voice = resolved.voiceFor(note->source);
     if (!sourceEstablishesStart) {
       if (const auto* boundary = initialPitchBoundary(track, noteIndex, *note, *automation);
-          boundary && boundary->header.tick < startTick && (!limit || boundary->header.tick < *limit)) {
+          boundary && boundary->header.tick < startTick && !voice.expiredAt(boundary->header.tick, true)) {
         placeInitialPortamentoKey(*note, *boundary, transition.startKey);
         note->usesPortamento = true;
       }
@@ -618,7 +618,7 @@ void lowerPortamento(std::vector<Diagnostic>& diagnostics, std::vector<MidiTrack
     // Initial placement can precede the deadline even when the future attack
     // cannot. Suppress only that attack, its overlap, and its controllers.
     const bool continuation = previous || startTick > note->source.header.tick || !note->source.restartsEnvelope;
-    if (continuation && limit && startTick >= *limit) continue;
+    if (voice.expiredAt(startTick, continuation)) continue;
     note->usesPortamento = true;
     if (previous) previous->usesPortamento = true;
     splitForPortamento(*note, *automation, transition, previous != nullptr);
@@ -743,13 +743,12 @@ void planPhysicalNotes(const std::vector<NoteDraft*>& notes, const ResolvedPerfo
     if (note->extendsPrevious && attack != nullptr) {
       note->bendBaseKey = attack->bendBaseKey;
     }
-    if (const auto limit = resolved.voiceFor(*note->source).endLimit) {
-      if ((note->extendsPrevious || !note->restartsEnvelope) && note->header.tick >= *limit) {
-        note->action = NoteAction::Expired;
-        continue;
-      }
-      note->endTick = std::max(note->header.tick, std::min(note->endTick, *limit));
+    const auto& voice = resolved.voiceFor(*note->source);
+    if (voice.expiredAt(note->header.tick, note->extendsPrevious || !note->restartsEnvelope)) {
+      note->action = NoteAction::Expired;
+      continue;
     }
+    note->endTick = std::max(note->header.tick, voice.clampGateEnd(note->endTick));
     if (note->extendsPrevious && attack != nullptr) {
       attack->endTick = std::max(attack->endTick, note->endTick);
       note->action = NoteAction::Continue;

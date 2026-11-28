@@ -288,8 +288,7 @@ ResolvedPerformance preparePerformance(PerformanceSequence performance, std::vec
     for (auto& event : track.events) {
       if (const auto* silence = std::get_if<SilencePerformanceEvent>(&event)) {
         for (; firstUncutVoice < voices.size(); ++firstUncutVoice) {
-          auto& limit = voices[firstUncutVoice].endLimit;
-          limit = std::min(limit.value_or(silence->header.tick), silence->header.tick);
+          voices[firstUncutVoice].silencedAt = silence->header.tick;
         }
         for (auto& [_, lane] : lanes) {
           lane.voiceEnd = std::min(lane.voiceEnd, silence->header.tick);
@@ -375,7 +374,7 @@ ResolvedPerformance preparePerformance(PerformanceSequence performance, std::vec
       if (note->maximumDurationMilliseconds) {
         const u64 limit = addTicks(note->header.tick,
             tempos.durationTicksForMilliseconds(note->header.tick, *note->maximumDurationMilliseconds));
-        voice.endLimit = std::min(voice.endLimit.value_or(limit), limit);
+        voice.timerEnd = std::min(voice.timerEnd.value_or(limit), limit);
       }
       lane.voiceEnd = fresh ? noteEnd : std::max(lane.voiceEnd, noteEnd);
       const auto sourceInstrument = std::exchange(note->instrument, std::nullopt);

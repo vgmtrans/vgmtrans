@@ -8,6 +8,7 @@
 #include "value/sequence/PerformanceModel.h"
 #include "value/synth/SynthModel.h"
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <optional>
@@ -44,7 +45,17 @@ struct ResolvedInstrument {
 struct SoundingVoice {
   // Always a handle or an external address after preparation.
   InstrumentSelection instrument;
-  std::optional<u64> endLimit;  // Absolute tick; computed with the source tempo map.
+  std::optional<u64> timerEnd;  // Absolute tick computed with the source tempo map.
+  std::optional<u64> silencedAt;
+
+  [[nodiscard]] u64 clampGateEnd(u64 end) const {
+    return std::min({end, timerEnd.value_or(end), silencedAt.value_or(end)});
+  }
+
+  // A hardware timer may give a new attack a zero-length gate. Silence cancels the attack itself.
+  [[nodiscard]] bool expiredAt(u64 tick, bool continuation) const {
+    return (silencedAt && tick >= *silencedAt) || (continuation && timerEnd && tick >= *timerEnd);
+  }
 };
 
 // Preparation remaps explicit source voices into this result. Each voice

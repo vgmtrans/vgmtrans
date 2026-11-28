@@ -747,8 +747,8 @@ void soundingVoicesOwnSelectionsAndDeadlines() {
   const auto& overlap = noteById(prepared.performance(), other);
   const auto& voice = prepared.voiceFor(first);
   expect(&voice == &prepared.voiceFor(last) && &voice != &prepared.voiceFor(overlap) &&
-             voice.endLimit == 14 &&
-             !prepared.voiceFor(overlap).endLimit &&
+             voice.timerEnd == 14 &&
+             !prepared.voiceFor(overlap).timerEnd &&
              prepared.selectionFor(last).address.program == 5 && prepared.selectionFor(overlap).address.program == 7,
          "one voice must own the attack instrument and tempo-aware deadline across interleaved segments");
   const auto secondTrackNotes = eventsOfType<NotePerformanceEvent>(prepared.performance().tracks[1]);
@@ -804,7 +804,7 @@ void pitchEditsPreserveDeclaredVoiceOwnership() {
       const bool retainsFirst = middleContinues || !followsMiddle;
       expect(continued.voice == (followsMiddle ? second.voice : attack.voice) &&
                  prepared.selectionFor(continued).address.program == (retainsFirst ? 5u : 7u) &&
-                 prepared.voiceFor(continued).endLimit == (retainsFirst ? std::optional<u64>{10} : std::nullopt),
+                 prepared.voiceFor(continued).timerEnd == (retainsFirst ? std::optional<u64>{10} : std::nullopt),
              "pitch edits must not relabel later branches or change their instrument and deadline");
     }
   }

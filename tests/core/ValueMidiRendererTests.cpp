@@ -847,6 +847,21 @@ void performanceMidiRendererPreservesSourceVoiceCuts() {
          "each track's cuts must stop only its own voices, regardless of track iteration order");
 }
 
+void sameTickCutCancelsOnlyThePrecedingAttack() {
+  PerformanceTrackFixture fixture{12};
+  auto atCut = fixture.out.at(4);
+  atCut.note(60, 1.0, 8);
+  atCut.silence();
+  atCut.note(62, 1.0, 8);
+  const auto midi = renderTestMidi(PerformanceSequence{.timebase = {.ppqn = 48}, .tracks = {fixture.track}});
+  const auto notes = midiNotes(midi.tracks[0].events);
+  expect(notes.size() == 1 && notes[0].key == 62 && notes[0].duration == 8,
+         "a same-tick cut must suppress the old Note On and retain the replacement");
+  const auto bytes = encodeMidiFile(midi);
+  const std::array<u8, 8> cutThenAttack{4, 0xb0, 120, 0, 0, 0x90, 62, 127};
+  expect(!std::ranges::search(bytes, cutThenAttack).empty(), "All Sound Off must precede the replacement Note On");
+}
+
 void performanceMidiRendererSuppressesOnlyAutomationOwnedControllerDuplicates() {
   PerformanceTrack track{.id = TrackId{0}, .endTick = 4};
   u64 nextSequence = 0;
@@ -989,6 +1004,7 @@ void runValueMidiRendererTests() {
   performanceMidiRendererHonorsMidiExportOptions();
   performanceMidiRendererCanTerminatePreviousVoices();
   performanceMidiRendererPreservesSourceVoiceCuts();
+  sameTickCutCancelsOnlyThePrecedingAttack();
   performanceMidiRendererLowersStructuredScalarAutomationPoints();
   performanceMidiRendererSuppressesOnlyAutomationOwnedControllerDuplicates();
   performanceMidiRendererSuppressesRedundantReverbSends();
