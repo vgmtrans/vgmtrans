@@ -213,6 +213,21 @@ void appendCollectionWavArtifacts(std::vector<Artifact>& artifacts, const Prepar
           .sampleFiltering = request.sampleFiltering,
           .bankSelectStyle = request.sequence.midi.bankSelectStyle,
       };
+      if (performance && !request.sequence.midi.skipChannel10 &&
+          std::ranges::find(kinds, ExportKind::Dls) != kinds.end()) {
+        // Native bank numbers can also be melodic. Use the companion's actual
+        // MIDI channel assignment to identify the DLS percussion entries.
+        const auto& tracks = performance->performance().tracks;
+        for (size_t index = 0; index < tracks.size(); ++index) {
+          if (midiChannelAssignment(index, request.sequence.midi).channel != 9) continue;
+          for (const auto& event : tracks[index].events) {
+            if (const auto* note = std::get_if<NotePerformanceEvent>(&event)) {
+              const auto selected = performance->selectionFor(*note);
+              if (selected.instrument) synthInput->dlsPercussionPresets.insert(selected.address);
+            }
+          }
+        }
+      }
       if (selectedSoundBank) {
         std::erase_if(synthInput->soundBanks, [&](const SynthBankSelection& selected) {
           return selected.bank->metadata.id != *selectedSoundBank;

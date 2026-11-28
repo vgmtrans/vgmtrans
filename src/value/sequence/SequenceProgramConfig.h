@@ -20,10 +20,10 @@ struct SequenceProgramConfig {
   // Start a program with this configuration's timebase and playback behavior. The
   // parser attaches its complete, program-specific runtime before publishing.
   [[nodiscard]] SequenceProgram makeProgram() const {
-    return SequenceProgram{
-        .timebase = timebase,
-        .behavior = behavior,
-    };
+    SequenceProgram program{};
+    program.timebase = timebase;
+    program.behavior = behavior;
+    return program;
   }
 };
 

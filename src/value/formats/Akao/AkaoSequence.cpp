@@ -717,15 +717,15 @@ u32 relativePointer(AkaoCursor& cursor, const AkaoProfile& profile, u32 operandO
       const u8 delay = cursor.u8("delay_ticks");
       const u16 period = cursor.resolved("period", cursor.rawU8("rate"), akaoZeroAs256);
       const u8 type = cursor.u8("waveform");
-      return event.invoke([](Playback& playback, AkaoProfile profile, u8 delay, u16 period, u8 type) {
-        playback.track.vibrato.start(playback.out, profile, delay, period, type);
+      return event.invoke([](Playback& playback, AkaoProfile driver, u8 delayTicks, u16 periodTicks, u8 waveform) {
+        playback.track.vibrato.start(playback.out, driver, delayTicks, periodTicks, waveform);
       }, {profile, delay, period, type});
     }
     case 0xb5: {
       auto event = cursor.command("Vibrato Depth", SequenceSemantic::Pitch);
       const u8 depth = cursor.u8("depth");
-      return event.invoke([](Playback& playback, u8 depth) {
-        playback.track.vibrato.setDepth(playback.out, depth);
+      return event.invoke([](Playback& playback, u8 newDepth) {
+        playback.track.vibrato.setDepth(playback.out, newDepth);
       }, {depth});
     }
     case 0xb6:
@@ -848,8 +848,8 @@ u32 relativePointer(AkaoCursor& cursor, const AkaoProfile& profile, u32 operandO
         auto event = cursor.command("Vibrato Rate Fade", SequenceSemantic::Pitch);
         const u16 duration = cursor.resolved("duration_ticks", cursor.rawU8("duration"), akaoZeroAs256);
         const u8 target = cursor.u8("target_rate");
-        return event.invoke([](Playback& playback, u16 ticks, u8 target) {
-          playback.track.vibrato.fadeRate(ticks, target);
+        return event.invoke([](Playback& playback, u16 ticks, u8 targetRate) {
+          playback.track.vibrato.fadeRate(ticks, targetRate);
         }, {duration, target});
       }
       break;

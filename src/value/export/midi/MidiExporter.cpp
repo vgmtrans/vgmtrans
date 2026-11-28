@@ -25,6 +25,7 @@ struct MidiMessage {
   u64 tick = 0;
   int priority = 0;
   std::vector<u8> bytes;
+  size_t stitchOrder = 0;
 };
 
 void writeVariableLength(std::vector<u8>& bytes, u64 value) {
@@ -97,6 +98,7 @@ void addChannelMessage(std::vector<MidiMessage>& messages, u64 tick, int priorit
 
 void addEventMessages(std::vector<MidiMessage>& messages, const MidiEvent& event, Timebase timebase, u64& endTick) {
   const u64 tick = midiTick(timebase, event.tick);
+  const size_t firstMessage = messages.size();
   std::visit(
       [&](const auto& payload) {
         using Payload = std::decay_t<decltype(payload)>;
@@ -130,28 +132,42 @@ void addEventMessages(std::vector<MidiMessage>& messages, const MidiEvent& event
         }
       },
       event.payload);
+  for (size_t index = firstMessage; index < messages.size(); ++index) {
+    messages[index].stitchOrder = event.stitchOrder;
+  }
   endTick = std::max(endTick, tick);
 }
 
-void appendTrack(std::vector<u8>& bytes, const MidiTrack& track, Timebase timebase) {
+void appendTrack(std::vector<u8>& bytes, const MidiTrack& track, Timebase timebase,
+                 std::optional<MidiBankSelectStyle> reset) {
   // Convert absolute event ticks to SMF delta times after sorting all generated messages.
   std::vector<MidiMessage> messages;
   u64 endTick = midiTick(timebase, track.endTick);
   if (!track.name.empty()) {
     messages.push_back({0, -10, textMetaEvent(0x03, track.name)});
   }
+  if (reset == MidiBankSelectStyle::MsbOnly) {
+    constexpr std::array<u8, 10> gsReset{0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7f, 0x00, 0x41, 0xf7};
+    messages.push_back({0, -4, sysexEvent(gsReset)});
+  } else if (reset == MidiBankSelectStyle::MsbAndLsb) {
+    constexpr std::array<u8, 5> gm2Reset{0x7e, 0x7f, 0x09, 0x03, 0xf7};
+    messages.push_back({0, -4, sysexEvent(gm2Reset)});
+  }
   for (const auto& event : track.events) {
     addEventMessages(messages, event, timebase, endTick);
   }
-  messages.push_back({endTick, 1000, metaEvent(0x2f, std::span<const u8>())});
 
   // Preserve insertion order for messages with the same tick and priority.
   std::ranges::stable_sort(messages, [](const MidiMessage& a, const MidiMessage& b) {
     if (a.tick != b.tick) {
       return a.tick < b.tick;
     }
+    if (a.stitchOrder != b.stitchOrder) {
+      return a.stitchOrder < b.stitchOrder;
+    }
     return a.priority < b.priority;
   });
+  messages.push_back({endTick, 1000, metaEvent(0x2f, std::span<const u8>())});
 
   writeAscii(bytes, "MTrk");
   const size_t sizeOffset = bytes.size();
@@ -180,8 +196,19 @@ std::vector<u8> encodeMidiFile(const MidiSequence& sequence) {
   writeBe16(bytes, static_cast<u16>(sequence.tracks.size()));
   writeBe16(bytes, static_cast<u16>(sequence.timebase.midiDivision()));
 
+  std::array<bool, 256> initializedPorts{};
   for (const auto& track : sequence.tracks) {
-    appendTrack(bytes, track, sequence.timebase);
+    u8 port = 0;
+    for (const auto& event : track.events) {
+      if (const auto* meta = std::get_if<MidiMetaMessage>(&event.payload);
+          meta && meta->type == 0x21 && meta->data.size() == 1) {
+        port = meta->data.front();
+        break;
+      }
+    }
+    const auto reset = initializedPorts[port] ? std::nullopt : sequence.bankSelectStyle;
+    appendTrack(bytes, track, sequence.timebase, reset);
+    initializedPorts[port] = true;
   }
   return bytes;
 }

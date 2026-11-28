@@ -380,6 +380,20 @@ void ndsModuleOnlyBuildsDependenciesOfReferencedBanks() {
 }
 
 void ndsSequenceDecodesAndRendersNoteWaitCommands() {
+  const auto defaultTiming = renderTestPerformance({
+      0x3c, 0x64, 0x18,  // Default note wait advances by 24 ticks.
+      0xc7, 0x00,        // Disable note wait.
+      0x3e, 0x64, 0x0c,
+      0x40, 0x64, 0x06,
+      0xff,
+  });
+  std::vector<u64> attacks;
+  for (const auto& event : defaultTiming.tracks.at(0).events) {
+    if (const auto* note = std::get_if<NotePerformanceEvent>(&event)) attacks.push_back(note->header.tick);
+  }
+  expect(defaultTiming.diagnostics.empty() && attacks == std::vector<u64>{0, 24, 24},
+         "NDS notes must advance time until C7 explicitly disables note wait");
+
   std::vector<u8> bytes(0x140);
   constexpr u32 sequenceOffset = 0x100;
   constexpr u32 trackStart = sequenceOffset + 0x1c;

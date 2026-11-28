@@ -6,6 +6,7 @@
 
 #include "value/scan/AssetResolution.h"
 
+#include <stdexcept>
 #include <type_traits>
 
 namespace vgmtrans::core {
@@ -44,10 +45,11 @@ public:
 
     result_.inputs = {.bankStatus = banks.status};
     for (const auto& target : banks.targets) {
-      const auto& bank = *assets_.asset<SoundBankAsset>(target.asset);
+      const auto* bank = assets_.asset<SoundBankAsset>(target.asset);
+      if (!bank) throw std::logic_error("Resolved sound bank is absent from the asset catalog");
       CollectionBank input{.bank = target.asset};
-      requests<SamplePoolAsset>(bank.metadata, input.samples, bank.sampleRequests);
-      concreteSamples(bank, input.samples);
+      requests<SamplePoolAsset>(bank->metadata, input.samples, bank->sampleRequests);
+      concreteSamples(*bank, input.samples);
       result_.inputs.banks.push_back(std::move(input));
     }
   }

@@ -513,6 +513,39 @@ void collectionExportsRequireACompanionForVariants() {
     }
   }
 
+  test::SessionSnapshotBuilder drumBuilder;
+  drumBuilder.assets.assign(snapshot.assets().begin(), snapshot.assets().end());
+  drumBuilder.collections = snapshot.collections();
+  auto& program = std::get<SequenceProgramAsset>(drumBuilder.assets[0]).program;
+  const auto trackTemplate = program.tracks.front();
+  program.tracks.clear();
+  for (u32 channel = 0; channel < 10; ++channel) {
+    auto track = trackTemplate;
+    track.streams = {{.channels = {channel}}};
+    program.tracks.push_back(std::move(track));
+  }
+  std::get<SoundBankAsset>(drumBuilder.assets[1]).instruments[0].explicitAddress = InstrumentAddress{1, 5};
+  const auto drumSnapshot = drumBuilder.finish();
+  for (auto style : {MidiBankSelectStyle::MsbOnly, MidiBankSelectStyle::MsbAndLsb}) {
+    ExportRequest request{.kinds = {ExportKind::Dls},
+                          .sequence = {.midi = {.skipChannel10 = false, .bankSelectStyle = style}},
+                          .dynamicEnvelopes = DynamicEnvelopePolicy::Ignore};
+    const auto dls = exportCollection(drumSnapshot, sources, CollectionId{0}, request).front();
+    const u32 bank = style == MidiBankSelectStyle::MsbOnly ? 1u << 8 : 1;
+    const size_t melodicHeader = asciiOffset(dls.bytes, "insh");
+    const std::array<u8, 4> headerTag{'i', 'n', 's', 'h'};
+    const auto drumHeader = std::search(dls.bytes.begin() + melodicHeader + 4, dls.bytes.end(),
+                                        headerTag.begin(), headerTag.end());
+    expect(dls.diagnostics.empty() && readLe32(dls.bytes, asciiOffset(dls.bytes, "colh") + 8) == 2 &&
+               drumHeader != dls.bytes.end() && readLe32(dls.bytes, melodicHeader + 12) == bank &&
+               readLe32(dls.bytes, static_cast<size_t>(drumHeader - dls.bytes.begin()) + 12) == (bank | (1u << 31)),
+           "a preset played on both melodic and drum channels needs two DLS entries with the same bank selection");
+    request.sequence.midi.skipChannel10 = true;
+    const auto melodicOnly = exportCollection(drumSnapshot, sources, CollectionId{0}, request).front();
+    expect(readLe32(melodicOnly.bytes, asciiOffset(melodicOnly.bytes, "colh") + 8) == 1,
+           "skipping the drum channel must keep the ordinary melodic DLS bank");
+  }
+
 }
 
 void completedCollectionsRetainInputsAcrossRenderingOutcomes() {

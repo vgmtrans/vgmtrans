@@ -63,7 +63,7 @@ struct TrackState {
       : usesModulation(trackUsesSemantic(context.sourceTrack, SequenceSemantic::Modulation)) {}
 
   bool usesModulation = false;
-  bool noteWait = false;
+  bool noteWait = true;
   bool tie = false;
   bool portamento = false;
   bool tiedChannelAutoSweep = true;

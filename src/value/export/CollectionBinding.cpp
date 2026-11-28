@@ -14,6 +14,7 @@
 
 #include <exception>
 #include <iterator>
+#include <stdexcept>
 #include <utility>
 
 namespace vgmtrans::core {
@@ -129,8 +130,9 @@ CollectionBindingResult prepareCollection(const SessionSnapshot& snapshot, const
     try {
       for (size_t i = 0; i < soundBanks.size(); ++i) {
         auto& bank = soundBanks[i];
-        const auto& asset = *snapshot.asset<SoundBankAsset>(inputs[i].bank);
-        if (!asset.prepare) {
+        const auto* asset = snapshot.asset<SoundBankAsset>(inputs[i].bank);
+        if (!asset) throw std::logic_error("Resolved sound bank is absent from the collection snapshot");
+        if (!asset->prepare) {
           continue;
         }
         // Banks of other formats must not shift this format's bank numbers.
@@ -138,8 +140,8 @@ CollectionBindingResult prepareCollection(const SessionSnapshot& snapshot, const
             static_cast<u32>(std::count_if(soundBanks.begin(), soundBanks.begin() + i, [&](const auto& previous) {
               return previous.metadata.format == bank.metadata.format;
             }));
-        BankPreparationContext context{asset, bank, index, inputs[i].samples.targets, snapshot, diagnostics};
-        asset.prepare(context);
+        BankPreparationContext context{*asset, bank, index, inputs[i].samples.targets, snapshot, diagnostics};
+        asset->prepare(context);
       }
       // Sequence settings may depend on the banks' prepared instruments and samples.
       if (sequence != nullptr && sequence->prepare) {

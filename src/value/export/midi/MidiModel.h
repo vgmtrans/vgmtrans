@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include "value/model/MetadataModel.h"
+#include "value/export/ExportTypes.h"
 
 #include <optional>
 #include <string>
@@ -89,6 +89,8 @@ struct MidiEvent {
   u64 tick = 0;
   int priority = 20;
   std::variant<NoteDuration, BankSelect, MidiChannelMessage, MidiMetaMessage, MidiSysExMessage> payload;
+  // A stitched boundary finishes the previous part before processing the next one.
+  size_t stitchOrder = 0;
 };
 
 struct MidiTrack {
@@ -103,6 +105,7 @@ struct MidiSequence {
   std::vector<MidiTrack> tracks;
   // Keep export warnings with the rendered MIDI data so callers can still receive a usable file.
   std::vector<Diagnostic> diagnostics;
+  std::optional<MidiBankSelectStyle> bankSelectStyle;
 };
 
 namespace midi {

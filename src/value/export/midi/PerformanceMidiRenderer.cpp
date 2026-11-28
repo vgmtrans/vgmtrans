@@ -56,22 +56,6 @@ constexpr int kVoiceTerminationPriority = 7;
   return midi::meta(tick, 0x58, {numerator, denominatorPower(denominator), clocksPerMetronomeClick, 8});
 }
 
-struct MidiChannelAssignment {
-  size_t port = 0;
-  u8 channel = 0;
-};
-
-[[nodiscard]] MidiChannelAssignment midiChannelAssignment(size_t trackIndex, const MidiExportOptions& options) {
-  constexpr size_t channelsPerPort = 16;
-  constexpr size_t skippedDrumChannel = 9;
-  const size_t usableChannelsPerPort = options.skipChannel10 ? channelsPerPort - 1 : channelsPerPort;
-  const size_t slot = trackIndex % usableChannelsPerPort;
-  return MidiChannelAssignment{
-      .port = trackIndex / usableChannelsPerPort,
-      .channel = static_cast<u8>(options.skipChannel10 && slot >= skippedDrumChannel ? slot + 1 : slot),
-  };
-}
-
 [[nodiscard]] u8 midiPortByte(size_t port) {
   return static_cast<u8>(std::min<size_t>(port, 255));
 }
@@ -1255,6 +1239,17 @@ private:
 
 }  // namespace
 
+MidiChannelAssignment midiChannelAssignment(size_t trackIndex, const MidiExportOptions& options) {
+  constexpr size_t channelsPerPort = 16;
+  constexpr size_t skippedDrumChannel = 9;
+  const size_t usableChannelsPerPort = options.skipChannel10 ? channelsPerPort - 1 : channelsPerPort;
+  const size_t slot = trackIndex % usableChannelsPerPort;
+  return MidiChannelAssignment{
+      .port = trackIndex / usableChannelsPerPort,
+      .channel = static_cast<u8>(options.skipChannel10 && slot >= skippedDrumChannel ? slot + 1 : slot),
+  };
+}
+
 MidiSequence renderMidiSequence(const ResolvedPerformance& resolved,
                                 MidiExportOptions options, ModulationConversionPolicy modulationConversion,
                           const SequenceModulationProfile* modulationProfile) {
@@ -1270,6 +1265,7 @@ MidiSequence renderMidiSequence(const ResolvedPerformance& resolved,
   MidiSequence sequence{
       .timebase = performance.timebase,
       .diagnostics = performance.diagnostics,
+      .bankSelectStyle = options.bankSelectStyle,
   };
   sequence.tracks.reserve(performance.tracks.size());
   const auto globalReverb = globalReverbEvents(performance);

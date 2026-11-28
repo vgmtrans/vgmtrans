@@ -369,8 +369,17 @@ void stitchedPartsResetSongAndPortStateBeforeTheirOwnCommands() {
       const std::array collections{CollectionId{0}, CollectionId{1}};
       const auto result = stitchCollections(snapshot, sources, collections, request);
       expect(result.complete() && result.parts[1].startTick == 4, "boundary fixture must export both parts");
+      expect(result.midi.bytes.at(10) == 0 && result.midi.bytes.at(11) == 17,
+             "stitching must reuse each port/channel track across parts");
       for (size_t index = 0; index < 17; ++index) {
-        const auto messages = trackMessages(result.midi.bytes, 17 + index);
+        const auto messages = trackMessages(result.midi.bytes, index);
+        expect(messages.back().tick == 8 && messages.back().bytes == std::vector<u8>{0xff, 0x2f, 0},
+               "the consolidated track must end after both parts");
+        const auto portMeta = [](const EncodedMessage& message) {
+          return message.bytes.size() == 4 && message.bytes[0] == 0xff && message.bytes[1] == 0x21;
+        };
+        expect(std::ranges::count_if(messages, portMeta) == (writePorts ? 1 : 0),
+               "only the output track should emit port metadata");
         const auto matching = [&](std::initializer_list<u8> prefix) {
           std::vector<std::vector<u8>> found;
           for (const auto& message : messages) {
@@ -391,11 +400,19 @@ void stitchedPartsResetSongAndPortStateBeforeTheirOwnCommands() {
         }
         const u8 slot = index % 15;
         const u8 status = 0xb0 | (slot >= 9 ? slot + 1 : slot);
+        const auto firstNoteOff = std::ranges::find_if(messages, [&](const EncodedMessage& message) {
+          return message.tick == 4 && message.bytes.front() == (0x80 | (status & 0x0f));
+        });
+        const auto reset = std::ranges::find_if(messages, [&](const EncodedMessage& message) {
+          return message.tick == 4 && message.bytes == std::vector<u8>{status, 127, 0};
+        });
+        expect(firstNoteOff < reset, "the old note must release before the new part resets the same channel");
         expect(matching({status, 127}) == std::vector<std::vector<u8>>{{status, 127, 0}},
                "a stitched channel must return to poly mode before its source commands");
-        const auto poly = std::ranges::find(messages, std::vector<u8>{status, 127, 0}, &EncodedMessage::bytes);
-        const auto mono = std::ranges::find(messages, std::vector<u8>{status, 126, 1}, &EncodedMessage::bytes);
-        expect(!explicitNext || (mono != messages.end() && poly < mono),
+        const auto mono = std::ranges::find_if(messages, [&](const EncodedMessage& message) {
+          return message.tick == 4 && message.bytes == std::vector<u8>{status, 126, 1};
+        });
+        expect(!explicitNext || (mono != messages.end() && reset < mono),
                "an explicit mono command must override the boundary's poly reset");
         std::vector<std::vector<u8>> volumes;
         if (index == 0 || (writePorts && index == 15)) volumes.push_back({0xf0, 7, 0x7f, 0x7f, 4, 1, 127, 127, 0xf7});

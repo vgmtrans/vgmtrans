@@ -178,27 +178,27 @@ void decodePsxAdpcmBlock(std::span<s16, kPsxAdpcmFramesPerBlock> output, std::sp
 // Creates a playable sample for a Nintendo DS pulse channel. dutyCycle says
 // how much of each cycle is high, baseFrequencyHz sets the pitch, and
 // sampleRate and sampleCount describe the generated sample.
-[[nodiscard]] std::vector<s16> synthesizeBandLimitedPulsePcm16(double dutyCycle, u32 sampleRate, u32 sampleCount,
-                                                               double baseFrequencyHz = 440.0) {
+[[nodiscard]] std::vector<s16> synthesizeBandLimitedPulsePcm16(double dutyCycle, u32 sampleRate, u32 sampleCount) {
+  constexpr double baseFrequencyHz = 440.0;
   std::vector<s16> samples(sampleCount);
-  if (samples.empty() || sampleRate == 0 || baseFrequencyHz <= 0.0) {
+  if (samples.empty() || sampleRate == 0) {
     return samples;
   }
 
   // A pulse contains increasingly high multiples of its base pitch. Keep only
   // those below half the sample rate; faster ones would become false tones.
   const u32 maxHarmonics = static_cast<u32>(sampleRate / (baseFrequencyHz * 2.0));
-  std::vector<double> coefficients(maxHarmonics + 1);
-  coefficients[0] = dutyCycle - 0.5;
+  std::vector<double> coefficients;
+  coefficients.reserve(maxHarmonics);
   for (u32 harmonic = 1; harmonic <= maxHarmonics; ++harmonic) {
-    coefficients[harmonic] = std::sin(harmonic * dutyCycle * kPi) * 2.0 / (harmonic * kPi);
+    coefficients.push_back(std::sin(harmonic * dutyCycle * kPi) * 2.0 / (harmonic * kPi));
   }
 
   const double scale = baseFrequencyHz * kPi * 2.0 / static_cast<double>(sampleRate);
   for (u32 i = 0; i < sampleCount; ++i) {
-    double value = 0.0;
-    for (size_t harmonic = 0; harmonic < coefficients.size(); ++harmonic) {
-      value += coefficients[harmonic] * std::cos(harmonic * scale * i);
+    double value = dutyCycle - 0.5;
+    for (size_t index = 0; index < coefficients.size(); ++index) {
+      value += coefficients[index] * std::cos((index + 1) * scale * i);
     }
     samples[i] = static_cast<s16>(std::clamp(std::round(value * 0x7fff * 2.0), -32768.0, 32767.0));
   }

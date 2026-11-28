@@ -16,11 +16,13 @@
 #include "value/model/SessionSnapshot.h"
 
 #include <algorithm>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <memory>
 #include <numeric>
 #include <optional>
+#include <string>
 #include <unordered_set>
 #include <utility>
 
@@ -33,6 +35,7 @@ constexpr u32 kMaximumPpqn = 1920;
 
 struct StitchPart {
   std::shared_ptr<const PreparedCollection> prepared;
+  std::reference_wrapper<const ResolvedPerformance> performance;
   u64 startTick = 0;
 };
 
@@ -53,22 +56,22 @@ void mergeModulationUsage(MidiModulationUsage& destination, const MidiModulation
   destination.tremoloRate = std::max(destination.tremoloRate, source.tremoloRate);
 }
 
-[[nodiscard]] std::shared_ptr<const PreparedCollection> preparePart(
+[[nodiscard]] std::optional<StitchPart> preparePart(
     CollectionId collection, const SessionSnapshot& snapshot, const ExportRequest& request,
     u32 firstBank, std::vector<Diagnostic>& diagnostics) {
   auto binding = bindCollection(snapshot, collection);
   append(diagnostics, binding.diagnostics);
   if (!binding.collection) {
-    return nullptr;
+    return std::nullopt;
   }
   const auto& bound = *binding.collection;
   if (!bound.hasSequence()) {
     diagnostics.push_back(exportError("A stitched collection does not contain a sequence"));
-    return nullptr;
+    return std::nullopt;
   }
   if (bound.soundBanks().empty()) {
     diagnostics.push_back(exportError("A stitched collection does not contain instruments"));
-    return nullptr;
+    return std::nullopt;
   }
 
   auto prepared = std::make_shared<PreparedCollection>(std::move(*binding.collection), CollectionPreparationOptions{
@@ -80,15 +83,16 @@ void mergeModulationUsage(MidiModulationUsage& destination, const MidiModulation
       .modulationConversion = request.modulationConversion,
       .modulationScaling = request.modulationScaling,
   });
-  if (!prepared->performance()) {
+  const auto* performance = prepared->performance();
+  if (!performance) {
     append(diagnostics, prepared->diagnostics);
-    return nullptr;
+    return std::nullopt;
   }
-  if (!prepared->performance()->valid()) {
-    append(diagnostics, prepared->performance()->performance().diagnostics);
-    return nullptr;
+  if (!performance->valid()) {
+    append(diagnostics, performance->performance().diagnostics);
+    return std::nullopt;
   }
-  return prepared;
+  return StitchPart{.prepared = std::move(prepared), .performance = *performance};
 }
 
 void appendInitialChannelState(MidiTrack& track, u64 tick, u8 channel, u16 bank, bool writeBankLsb) {
@@ -126,7 +130,7 @@ void appendInitialChannelState(MidiTrack& track, u64 tick, u8 channel, u16 bank,
 [[nodiscard]] u32 commonPpqn(const std::vector<StitchPart>& parts) {
   u32 common = 0;
   for (const auto& part : parts) {
-    const u32 ppqn = normalizedPpqn(part.prepared->performance()->performance().timebase.midiDivision());
+    const u32 ppqn = normalizedPpqn(part.performance.get().performance().timebase.midiDivision());
     if (common == 0) {
       common = ppqn;
       continue;
@@ -172,65 +176,66 @@ void appendInitialChannelState(MidiTrack& track, u64 tick, u8 channel, u16 bank,
                                                       const MidiModulationUsage& modulationUsage) {
   MidiSequence midi;
   midi.timebase.ppqn = commonPpqn(parts);
+  const auto& midiOptions = request.sequence.midi;
+  midi.bankSelectStyle = midiOptions.bankSelectStyle;
   u64 cursor = 0;
   for (size_t partIndex = 0; partIndex < parts.size(); ++partIndex) {
     auto& part = parts[partIndex];
     part.startTick = cursor;
-    auto partMidi = renderMidiSequence(*part.prepared->performance(), request.sequence.midi,
+    auto partMidi = renderMidiSequence(part.performance.get(), midiOptions,
                                       request.modulationConversion, &part.prepared->modulation);
     applyMidiModulationScaling(partMidi, modulationUsage, request.modulationScaling);
     const u32 sourcePpqn = normalizedPpqn(partMidi.timebase.ppqn);
     u64 end = 0;
     std::unordered_set<u8> initializedPorts;
-    for (auto& track : partMidi.tracks) {
-      // A rendered track uses at most one MIDI channel.
-      std::optional<u8> channel;
-      u8 port = 0;
+    for (size_t trackIndex = 0; trackIndex < partMidi.tracks.size(); ++trackIndex) {
+      auto& track = partMidi.tracks[trackIndex];
+      // The renderer assigns tracks in fixed port/channel order for every part.
+      const auto assignment = midiChannelAssignment(trackIndex, midiOptions);
+      const auto port = midiOptions.writePortMetaEvents ? static_cast<u8>(std::min<size_t>(assignment.port, 255)) : u8{0};
+      if (trackIndex == midi.tracks.size()) {
+        auto& destination = midi.tracks.emplace_back();
+        destination.name = "Port " + std::to_string(assignment.port + 1) + ", Channel " +
+                           std::to_string(assignment.channel + 1);
+        if (midiOptions.writePortMetaEvents) {
+          destination.events.push_back(midi::meta(0, 0x21, {port}, -5));
+        }
+      }
+      auto& destination = midi.tracks[trackIndex];
+      if (partIndex != 0) {
+        const size_t firstReset = destination.events.size();
+        if (trackIndex == 0) {
+          destination.events.push_back(midi::meta(cursor, 0x51, {0x07, 0xa1, 0x20}));  // 120 BPM
+          destination.events.push_back(midi::meta(cursor, 0x58, {4, 2, 24, 8}));  // 4/4
+        }
+        // Reset port-wide volume once, before any explicit volume on that port.
+        if (initializedPorts.insert(port).second) {
+          destination.events.push_back(midi::masterVolume(cursor, 16383));
+        }
+        const bool hasChannelEvents = std::ranges::any_of(track.events, [](const MidiEvent& event) {
+          return std::visit([](const auto& payload) { return requires { payload.channel; }; }, event.payload);
+        });
+        if (hasChannelEvents) {
+          const u16 bank = static_cast<u16>(part.performance.get().bankMapping().at(0));
+          appendInitialChannelState(destination, cursor, assignment.channel, bank,
+                                    midiOptions.bankSelectStyle == MidiBankSelectStyle::MsbAndLsb);
+        }
+        for (size_t index = firstReset; index < destination.events.size(); ++index) {
+          destination.events[index].stitchOrder = partIndex * 2 - 1;
+        }
+      }
       end = std::max(end, track.endTick);
       for (auto& event : track.events) {
+        if (const auto* meta = std::get_if<MidiMetaMessage>(&event.payload); meta && meta->type == 0x21) {
+          continue;
+        }
         end = std::max(end, eventEnd(event));
         if (!retime(event, sourcePpqn, midi.timebase.ppqn, cursor)) {
           return std::nullopt;
         }
-        if (partIndex != 0) {
-          if (const auto* meta = std::get_if<MidiMetaMessage>(&event.payload);
-              meta && meta->type == 0x21 && meta->data.size() == 1) port = meta->data.front();
-          if (!channel) {
-            std::visit(
-                [&channel](const auto& typed) {
-                  if constexpr (requires { typed.channel; }) channel = typed.channel;
-                },
-                event.payload);
-          }
-        }
+        event.stitchOrder = partIndex * 2;
+        destination.events.push_back(std::move(event));
       }
-      if (partIndex != 0) {
-        // Each source MIDI assumes fresh playback state. Add the boundary after
-        // retiming so controller values that happen to use ticks stay unscaled.
-        MidiTrack initialState;
-        initialState.events.reserve(36);
-        if (&track == &partMidi.tracks.front()) {
-          initialState.events.push_back(midi::meta(cursor, 0x51, {0x07, 0xa1, 0x20}));  // 120 BPM
-          initialState.events.push_back(midi::meta(cursor, 0x58, {4, 2, 24, 8}));  // 4/4
-        }
-        // Other channels on this port must not reset a source master-volume
-        // command already emitted by its first track at the same boundary.
-        if (initializedPorts.insert(port).second) {
-          initialState.events.push_back(midi::masterVolume(cursor, 16383));
-        }
-        const u16 bank = static_cast<u16>(part.prepared->performance()->bankMapping().at(0));
-        if (channel) {
-          appendInitialChannelState(initialState, cursor, *channel, bank,
-                                    request.sequence.midi.bankSelectStyle == MidiBankSelectStyle::MsbAndLsb);
-        }
-        track.events.insert(track.events.begin(), initialState.events.begin(), initialState.events.end());
-      }
-      const auto trackEnd = scaled(track.endTick, sourcePpqn, midi.timebase.ppqn);
-      if (!trackEnd || *trackEnd > std::numeric_limits<u64>::max() - cursor) {
-        return std::nullopt;
-      }
-      track.endTick = *trackEnd + cursor;
-      midi.tracks.push_back(std::move(track));
     }
     append(midi.diagnostics, partMidi.diagnostics);
     const auto duration = scaled(end, sourcePpqn, midi.timebase.ppqn);
@@ -238,6 +243,9 @@ void appendInitialChannelState(MidiTrack& track, u64 tick, u8 channel, u16 bank,
       return std::nullopt;
     }
     cursor += *duration;
+  }
+  for (auto& track : midi.tracks) {
+    track.endTick = cursor;
   }
   return midi;
 }
@@ -274,8 +282,8 @@ CollectionStitchResult stitchCollections(const SessionSnapshot& snapshot, const 
       result.soundFont.diagnostics = result.midi.diagnostics;
       return result;
     }
-    StitchPart part{.prepared = std::move(prepared)};
-    const auto& performance = *part.prepared->performance();
+    auto& part = *prepared;
+    const auto& performance = part.performance.get();
     nextBank = performance.nextBank();
     mergeModulationUsage(modulationUsage, part.prepared->modulationUsage);
     auto selected = selectSynthBanks(performance);
@@ -318,7 +326,7 @@ CollectionStitchResult stitchCollections(const SessionSnapshot& snapshot, const 
         .collection = part.prepared->id,
         .startTick = part.startTick,
     });
-    for (const auto& [source, target] : part.prepared->performance()->bankMapping()) {
+    for (const auto& [source, target] : part.performance.get().bankMapping()) {
       exportedPart.banks.push_back({source, target});
     }
   }

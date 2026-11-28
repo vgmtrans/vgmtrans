@@ -40,6 +40,29 @@ void midiExporterWritesStandardMidiFile() {
   expect(exported == expected, "MIDI exporter should write expected SMF bytes");
 }
 
+void midiExporterResetsEachPortForTheSelectedBankMode() {
+  for (const auto style : {MidiBankSelectStyle::MsbOnly, MidiBankSelectStyle::MsbAndLsb}) {
+    MidiSequence sequence{.bankSelectStyle = style};
+    for (const u8 port : {u8{0}, u8{0}, u8{1}}) {
+      sequence.tracks.push_back(MidiTrack{.events = {
+          midi::meta(0, 0x21, {port}, -5), midi::bankSelect(0, 0, 1, style == MidiBankSelectStyle::MsbAndLsb),
+      }});
+    }
+    const auto bytes = encodeMidiFile(sequence);
+    const std::vector<u8> reset = style == MidiBankSelectStyle::MsbOnly
+        ? std::vector<u8>{0xf0, 10, 0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7f, 0x00, 0x41, 0xf7}
+        : std::vector<u8>{0xf0, 5, 0x7e, 0x7f, 0x09, 0x03, 0xf7};
+    const auto first = std::search(bytes.begin(), bytes.end(), reset.begin(), reset.end());
+    expect(first != bytes.end(), "MIDI bank mode must emit the matching synthesizer reset");
+    const auto second = std::search(first + reset.size(), bytes.end(), reset.begin(), reset.end());
+    expect(second != bytes.end() &&
+               std::search(second + reset.size(), bytes.end(), reset.begin(), reset.end()) == bytes.end(),
+           "MIDI bank mode must reset each port once");
+    expect(first[reset.size()] == 0 && first[reset.size() + 1] == 0xb0,
+           "MIDI bank mode must reset before the first channel bank select");
+  }
+}
+
 void midiExporterWritesVariableLengthBoundaries() {
   const std::vector<std::pair<u64, std::vector<u8>>> cases{
       {0, {0x00}},
@@ -243,6 +266,7 @@ void midiExporterClampsSignedPitchBendBeforeBias() {
 
 void runValueMidiEncodingTests() {
   midiExporterWritesStandardMidiFile();
+  midiExporterResetsEachPortForTheSelectedBankMode();
   midiExporterWritesVariableLengthBoundaries();
   midiExporterKeeps14BitControllerPairsAdjacent();
   midiExporterWritesAllSoundOffImmediatelyBeforeNoteOn();

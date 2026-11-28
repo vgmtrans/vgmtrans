@@ -13,6 +13,7 @@
 #include "value/synth/SynthModel.h"
 
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <vector>
@@ -51,6 +52,8 @@ struct SynthExportInput {
   SampleFilteringPolicy sampleFiltering = SampleFilteringPolicy::FormatPreferred;
   // DLS stores the actual CC0/CC32 pair, so it must match the companion MIDI.
   MidiBankSelectStyle bankSelectStyle = MidiBankSelectStyle::MsbOnly;
+  // Companion MIDI presets used on the drum channel also need a DLS drum entry.
+  std::set<InstrumentAddress> dlsPercussionPresets;
 };
 
 struct SynthExportResult {

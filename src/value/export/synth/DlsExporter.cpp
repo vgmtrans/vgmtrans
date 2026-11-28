@@ -189,9 +189,9 @@ void writeModulatorConnection(std::vector<u8>& bytes, const SynthModulator& modu
   return dls16Dot16Scale(tenthPercentUnits);
 }
 
-[[nodiscard]] Chunk colhChunk(std::span<const ResolvedSynthInstrument> instruments) {
+[[nodiscard]] Chunk colhChunk(u32 instrumentCount) {
   std::vector<u8> payload;
-  writeLe32(payload, static_cast<u32>(instruments.size()));
+  writeLe32(payload, instrumentCount);
   return Chunk{"colh", std::move(payload)};
 }
 
@@ -202,7 +202,9 @@ void writeModulatorConnection(std::vector<u8>& bytes, const SynthModulator& modu
   return makeListChunk("INFO", std::array{Chunk{"INAM", std::move(inam)}});
 }
 
-[[nodiscard]] Chunk inshChunk(const ResolvedSynthInstrument& instrument, MidiBankSelectStyle bankSelectStyle) {
+[[nodiscard]] Chunk inshChunk(const ResolvedSynthInstrument& instrument, MidiBankSelectStyle bankSelectStyle,
+                              bool percussion) {
+  constexpr u32 percussionFlag = 1u << 31;
   const u32 bank = instrument.address.bank;
   // DLS leaves bit 7 clear between its seven-bit CC0 and CC32 fields.
   const u32 dlsBank = bankSelectStyle == MidiBankSelectStyle::MsbAndLsb
@@ -210,7 +212,7 @@ void writeModulatorConnection(std::vector<u8>& bytes, const SynthModulator& modu
                           : (bank & 0x7f) << 8;
   std::vector<u8> payload;
   writeLe32(payload, static_cast<u32>(instrument.regions.size()));
-  writeLe32(payload, dlsBank);
+  writeLe32(payload, dlsBank | (percussion ? percussionFlag : 0));
   writeLe32(payload, instrument.address.program);
   return Chunk{"insh", std::move(payload)};
 }
@@ -316,21 +318,12 @@ void writeModulatorConnection(std::vector<u8>& bytes, const SynthModulator& modu
 }
 
 [[nodiscard]] Chunk insList(const ResolvedSynthInstrument& instrument, std::span<const DecodedSynthSample> samples,
-                            MidiBankSelectStyle bankSelectStyle) {
+                            MidiBankSelectStyle bankSelectStyle, bool percussion) {
   return makeListChunk("ins ", std::array{
-                                   inshChunk(instrument, bankSelectStyle),
+                                   inshChunk(instrument, bankSelectStyle, percussion),
                                    lrgnList(instrument, samples),
                                    infoList(instrument.instrument->name, "Instrument"),
                                });
-}
-
-[[nodiscard]] Chunk linsList(std::span<const ResolvedSynthInstrument> instruments,
-                             std::span<const DecodedSynthSample> samples, MidiBankSelectStyle bankSelectStyle) {
-  auto list = makeListChunk("lins", {});
-  for (const auto& instrument : instruments) {
-    appendChunk(list.payload, insList(instrument, samples, bankSelectStyle));
-  }
-  return list;
 }
 
 [[nodiscard]] Chunk waveList(const DecodedSynthSample& sample) {
@@ -393,12 +386,23 @@ SynthExportResult buildDls(const SynthExportInput& input, const SourceStore& sou
     return SynthExportResult{.diagnostics = std::move(diagnostics)};
   }
 
+  auto instrumentList = makeListChunk("lins", {});
+  u32 instrumentCount = 0;
+  for (const auto& instrument : instruments) {
+    appendChunk(instrumentList.payload, insList(instrument, samples, input.bankSelectStyle, false));
+    ++instrumentCount;
+    if (input.dlsPercussionPresets.contains(instrument.address)) {
+      // The same preset can also be played by a melodic channel. Both entries share the waves.
+      appendChunk(instrumentList.payload, insList(instrument, samples, input.bankSelectStyle, true));
+      ++instrumentCount;
+    }
+  }
   const auto waves = waveChunks(samples);
   return SynthExportResult{
       .bytes = makeRiff("DLS ",
                         std::array{
-                            colhChunk(instruments),
-                            linsList(instruments, samples, input.bankSelectStyle),
+                            colhChunk(instrumentCount),
+                            std::move(instrumentList),
                             ptblChunk(waves),
                             makeListChunk("wvpl", waves),
                             infoList(input.name, "DLS"),
