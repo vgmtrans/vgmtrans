@@ -54,7 +54,6 @@ public:
   void selectAsset(vgmtrans::core::AssetId asset, QWidget* caller);
   void setPlaybackSequence(vgmtrans::core::AssetId sequence,
                            std::shared_ptr<const vgmtrans::core::PlaybackTimeline> timeline);
-  void clearPlayback();
 
 public slots:
   void increaseActiveHexFont();
@@ -77,13 +76,14 @@ protected:
 private:
   struct InspectorWindow {
     QPointer<QMdiSubWindow> window;
-    QPointer<QWidget> content;
+    QPointer<VGMFileView> view;
   };
 
   MdiArea(QWidget *parent = nullptr);
   void updateBackgroundColor();
   void onSubWindowActivated(QMdiSubWindow *window);
   [[nodiscard]] VGMFileView* activeFileView() const;
+  [[nodiscard]] VGMFileView* playbackView() const;
   static void ensureMaximizedSubWindow(QMdiSubWindow *window);
   vgmtrans::ui::WorkspaceController* m_workspace{};
   bool m_seekModifierActive = false;

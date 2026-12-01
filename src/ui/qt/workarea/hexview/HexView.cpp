@@ -693,6 +693,8 @@ void HexView::setPlaybackSelectionsForAnnotations(
     const std::vector<QColor>& glowColors) {
   std::vector<PlaybackSelection> next;
   next.reserve(annotations.size());
+  std::unordered_set<u64> seenRanges;
+  seenRanges.reserve(annotations.size());
   for (size_t i = 0; i < annotations.size(); ++i) {
     const auto* item = annotation(annotations[i]);
     if (item == nullptr) {
@@ -704,48 +706,23 @@ void HexView::setPlaybackSelectionsForAnnotations(
     }
     const QColor glowColor = (i < glowColors.size() && glowColors[i].isValid()) ? glowColors[i] : PLAYBACK_GLOW_FALLBACK;
     next.push_back({range->offset, range->length, glowColor});
+    seenRanges.insert(selectionKey(*range));
   }
 
-  // Track incoming active playback ranges for fast membership checks below.
-  std::unordered_set<u64> nextKeys;
-  nextKeys.reserve(next.size() * 2 + 1);
-  for (const auto& selection : next) {
-    nextKeys.insert(selectionKey(selection));
-  }
+  // Keep active and fading ranges disjoint.
+  std::erase_if(m_fadePlaybackSelections, [&](const auto& fade) {
+    return seenRanges.contains(selectionKey(fade));
+  });
 
-  // If a range became active again, remove its stale fade entry.
-  if (!m_fadePlaybackSelections.empty()) {
-    m_fadePlaybackSelections.erase(
-        std::remove_if(m_fadePlaybackSelections.begin(), m_fadePlaybackSelections.end(),
-                       [&](const FadePlaybackSelection& selection) {
-                         return nextKeys.find(selectionKey(selection)) != nextKeys.end();
-                       }),
-        m_fadePlaybackSelections.end());
-  }
-
-  // Seed fade entries only for ranges that were active and are now gone.
-  std::unordered_set<u64> fadeKeys;
-  fadeKeys.reserve(m_fadePlaybackSelections.size() * 2 + 1);
-  for (const auto& selection : m_fadePlaybackSelections) {
-    fadeKeys.insert(selectionKey(selection));
-  }
-
-  const bool fadeEnabled = PLAYBACK_FADE_DURATION_MS > 0;
-  bool addedFade = false;
-  if (fadeEnabled) {
-    const qint64 now = playbackNowMs();
-    for (const auto& selection : m_playbackSelections) {
-      const u64 key = selectionKey(selection);
-      if (nextKeys.find(key) == nextKeys.end() && fadeKeys.insert(key).second) {
-        m_fadePlaybackSelections.push_back({selection, now, 1.0f});
-        addedFade = true;
-      }
+  // Start one fade per departed range, even when annotations share bytes.
+  const qint64 now = playbackNowMs();
+  for (const auto& selection : m_playbackSelections) {
+    if (seenRanges.insert(selectionKey(selection)).second) {
+      m_fadePlaybackSelections.push_back({selection, now, 1.0f});
     }
-  } else {
-    m_fadePlaybackSelections.clear();
   }
 
-  if (addedFade || !m_fadePlaybackSelections.empty()) {
+  if (!m_fadePlaybackSelections.empty()) {
     ensurePlaybackFadeTimer();
     updatePlaybackFade();
   } else {
@@ -753,56 +730,16 @@ void HexView::setPlaybackSelectionsForAnnotations(
   }
 
   m_playbackSelections = std::move(next);
+  m_playbackActive = !annotations.empty();
   updateHighlightState(false);
   requestRhiUpdate(false, false, true);
 }
 
-// Clear playback selection set immediately or convert it into fading playback highlights.
-void HexView::clearPlaybackSelections(bool fade) {
-  if (m_playbackSelections.empty()) {
-    return;
-  }
-  if (fade && PLAYBACK_FADE_DURATION_MS > 0) {
-    // Convert the current active set into fade-out entries in one step.
-    const qint64 now = playbackNowMs();
-    std::unordered_set<u64> fadeKeys;
-    fadeKeys.reserve(m_fadePlaybackSelections.size() * 2 + 1);
-    for (const auto& selection : m_fadePlaybackSelections) {
-      fadeKeys.insert(selectionKey(selection));
-    }
-    for (const auto& selection : m_playbackSelections) {
-      const u64 key = selectionKey(selection);
-      if (fadeKeys.insert(key).second) {
-        m_fadePlaybackSelections.push_back({selection, now, 1.0f});
-      }
-    }
-  } else {
-    m_fadePlaybackSelections.clear();
-  }
+void HexView::clearPlaybackSelections() {
+  m_playbackActive = false;
   m_playbackSelections.clear();
-  if (!m_fadePlaybackSelections.empty()) {
-    ensurePlaybackFadeTimer();
-    updatePlaybackFade();
-  } else {
-    m_playbackFadeTimer.stop();
-  }
-  updateHighlightState(false);
-  requestRhiUpdate(false, false, true);
-}
-
-// Toggle playback-highlight mode and reconcile existing playback selection state.
-void HexView::setPlaybackActive(bool active) {
-  if (m_playbackActive == active) {
-    if (!active && !m_playbackSelections.empty()) {
-      clearPlaybackSelections();
-    }
-    return;
-  }
-  m_playbackActive = active;
-  if (!m_playbackActive && !m_playbackSelections.empty()) {
-    clearPlaybackSelections();
-    return;
-  }
+  m_fadePlaybackSelections.clear();
+  m_playbackFadeTimer.stop();
   updateHighlightState(false);
   requestRhiUpdate(false, false, true);
 }

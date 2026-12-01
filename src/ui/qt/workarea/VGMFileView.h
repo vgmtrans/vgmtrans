@@ -67,9 +67,6 @@ private:
   void updateHexViewFont(qreal sizeIncrement) const;
   void applyHexViewFont(QFont font) const;
   void updateStatus(vgmtrans::core::SourceInspectionItem item);
-  void setPlaybackAnnotations(const std::vector<vgmtrans::core::SourceAnnotationId>& annotations,
-                              const std::vector<QColor>& colors = {});
-  void clearPlaybackAnnotations(bool fade = true);
   [[nodiscard]] u32 playbackTrackIndex(vgmtrans::core::SourceAnnotationId annotation) const;
 
   std::shared_ptr<const vgmtrans::core::SourceInspection> inspection_;

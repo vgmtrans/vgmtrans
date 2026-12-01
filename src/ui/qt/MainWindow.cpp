@@ -823,9 +823,7 @@ void MainWindow::togglePlayback() {
       showToast(message, ToastType::Error, 15000);
       return;
     }
-    if (m_sequence_player->load(std::move(playback))) {
-      MdiArea::the()->setPlaybackSequence(m_sequence_player->activeSequence(), m_sequence_player->activeTimeline());
-    }
+    m_sequence_player->load(std::move(playback));
   } catch (const std::exception& error) {
     const QString message = QString::fromUtf8(error.what());
     statusBarContent->setStatus(current.data(Qt::DisplayRole).toString(), message);
@@ -905,11 +903,7 @@ void MainWindow::routeSignals() {
             m_collection_model->setPlayingCollection(collection);
             m_stitch_plan_model->setPlayingCollection(collection);
           });
-  connect(m_sequence_player, &SequencePlayer::stateChanged, mdiArea, [mdiArea](bool, bool hasActiveCollection) {
-    if (!hasActiveCollection) {
-      mdiArea->clearPlayback();
-    }
-  });
+  connect(m_sequence_player, &SequencePlayer::sequenceChanged, mdiArea, &MdiArea::setPlaybackSequence);
   connect(m_sequence_player, &SequencePlayer::positionChanged, m_playback_controls,
           &PlaybackControls::setPlaybackPosition);
   connect(m_sequence_player, &SequencePlayer::positionChanged, mdiArea, &MdiArea::setPlaybackPosition);

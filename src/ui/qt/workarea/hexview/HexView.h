@@ -53,8 +53,7 @@ public:
   void setPlaybackSelectionsForAnnotations(
       const std::vector<vgmtrans::core::SourceAnnotationId>& annotations,
       const std::vector<QColor>& glowColors = {});
-  void clearPlaybackSelections(bool fade = true);
-  void setPlaybackActive(bool active);
+  void clearPlaybackSelections();
   void setSeekModifierActive(bool active);
   void requestPlaybackFrame();
   int scrollYForRender() const;

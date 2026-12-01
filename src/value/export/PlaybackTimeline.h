@@ -22,13 +22,13 @@ public:
   // Queries use MIDI playback ticks. Spans retain their original execution order.
   explicit PlaybackTimeline(const PerformanceSequence& performance);
 
-  // Both query ticks are inclusive. Each span's end tick is exclusive.
+  // Query ticks are inclusive in either direction. Spans have exclusive ends and borrow from the timeline.
   [[nodiscard]] auto overlapping(u64 firstTick, u64 lastTick) const {
     if (lastTick < firstTick) {
       std::swap(firstTick, lastTick);
     }
-    const auto first = std::ranges::upper_bound(latestEnd_, firstTick) - latestEnd_.begin();
-    return std::span{spans_}.subspan(static_cast<size_t>(first))
+    const auto expired = std::ranges::upper_bound(latestEnd_, firstTick) - latestEnd_.begin();
+    return std::span{spans_} | std::views::drop(expired)
            | std::views::take_while([lastTick](const auto& span) { return span.beginTick <= lastTick; })
            | std::views::filter([firstTick](const auto& span) { return span.endTick > firstTick; });
   }

@@ -34,7 +34,7 @@ public:
 
   [[nodiscard]] vgmtrans::core::PlaybackRequest playbackRequest(
       vgmtrans::core::SequenceRenderOptions options) const;
-  [[nodiscard]] bool load(vgmtrans::core::CollectionPlayback playback);
+  void load(vgmtrans::core::CollectionPlayback playback);
   void toggle();
   void stop();
   void seek(int position, PositionChangeOrigin origin);
@@ -42,11 +42,11 @@ public:
   [[nodiscard]] bool playing() const;
   [[nodiscard]] bool hasActiveCollection() const noexcept { return activePlayback_.has_value(); }
   [[nodiscard]] vgmtrans::core::CollectionId activeCollection() const noexcept;
-  [[nodiscard]] vgmtrans::core::AssetId activeSequence() const noexcept;
   [[nodiscard]] std::span<const vgmtrans::core::AssetId> activeAssets() const noexcept;
-  [[nodiscard]] std::shared_ptr<const vgmtrans::core::PlaybackTimeline> activeTimeline() const noexcept;
 
 signals:
+  void sequenceChanged(vgmtrans::core::AssetId sequence,
+                       std::shared_ptr<const vgmtrans::core::PlaybackTimeline> timeline);
   void stateChanged(bool playing, bool hasActiveCollection);
   void positionChanged(int current, int maximum, PositionChangeOrigin origin);
   void errorOccurred(const QString& message);

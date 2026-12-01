@@ -102,14 +102,14 @@ vgmtrans::core::PlaybackRequest SequencePlayer::playbackRequest(
   };
 }
 
-bool SequencePlayer::load(vgmtrans::core::CollectionPlayback playback) {
+void SequencePlayer::load(vgmtrans::core::CollectionPlayback playback) {
   if (!playback.playable()) {
     emit errorOccurred(tr("The collection did not produce playable MIDI and SoundFont data."));
-    return false;
+    return;
   }
   if (!audioReady_) {
     emit errorOccurred(bassError(tr("Could not initialize the audio device")));
-    return false;
+    return;
   }
 
   auto soundFontFile = std::make_unique<MemoryFile>(MemoryFile{
@@ -119,7 +119,7 @@ bool SequencePlayer::load(vgmtrans::core::CollectionPlayback playback) {
       BASS_MIDI_FontInitUser(&kMemoryFileCallbacks, soundFontFile.get(), BASS_MIDI_FONT_XGDRUMS);
   if (!soundFont) {
     emit errorOccurred(bassError(tr("Could not load the generated SoundFont")));
-    return false;
+    return;
   }
   soundFontFile.release();
 
@@ -129,7 +129,7 @@ bool SequencePlayer::load(vgmtrans::core::CollectionPlayback playback) {
     const QString error = bassError(tr("Could not load the generated MIDI"));
     BASS_MIDI_FontFree(soundFont);
     emit errorOccurred(error);
-    return false;
+    return;
   }
 
   BASS_MIDI_FONT font{
@@ -142,7 +142,7 @@ bool SequencePlayer::load(vgmtrans::core::CollectionPlayback playback) {
     BASS_StreamFree(stream);
     BASS_MIDI_FontFree(soundFont);
     emit errorOccurred(error);
-    return false;
+    return;
   }
 
   static_cast<void>(BASS_ChannelSetAttribute(stream, BASS_ATTRIB_MIDI_CHANS, 128));
@@ -151,18 +151,18 @@ bool SequencePlayer::load(vgmtrans::core::CollectionPlayback playback) {
   stop();
   activeStream_ = stream;
   loadedSoundFont_ = soundFont;
-  activePlayback_ = std::move(playback);
 
   if (!BASS_ChannelPlay(activeStream_, false)) {
     const QString error = bassError(tr("Could not start playback"));
     stop();
     emit errorOccurred(error);
-    return false;
+    return;
   }
+  activePlayback_ = std::move(playback);
   positionTimer_->start();
+  emit sequenceChanged(activePlayback_->sequence, activePlayback_->timeline);
   emit positionChanged(0, totalTicks(), PositionChangeOrigin::Playback);
   emit stateChanged(true, true);
-  return true;
 }
 
 void SequencePlayer::toggle() {
@@ -194,7 +194,10 @@ void SequencePlayer::stop() {
     BASS_MIDI_FontFree(loadedSoundFont_);
     loadedSoundFont_ = 0;
   }
-  activePlayback_.reset();
+  if (activePlayback_) {
+    activePlayback_.reset();
+    emit sequenceChanged({}, {});
+  }
   emit positionChanged(0, 1, PositionChangeOrigin::Playback);
   emit stateChanged(false, false);
 }
@@ -220,17 +223,9 @@ vgmtrans::core::CollectionId SequencePlayer::activeCollection() const noexcept {
   return activePlayback_ ? activePlayback_->collection : vgmtrans::core::CollectionId{};
 }
 
-vgmtrans::core::AssetId SequencePlayer::activeSequence() const noexcept {
-  return activePlayback_ ? activePlayback_->sequence : vgmtrans::core::AssetId{};
-}
-
 std::span<const vgmtrans::core::AssetId> SequencePlayer::activeAssets() const noexcept {
   return activePlayback_ ? std::span<const vgmtrans::core::AssetId>(activePlayback_->assetDependencies)
                          : std::span<const vgmtrans::core::AssetId>{};
-}
-
-std::shared_ptr<const vgmtrans::core::PlaybackTimeline> SequencePlayer::activeTimeline() const noexcept {
-  return activePlayback_ ? activePlayback_->timeline : nullptr;
 }
 
 int SequencePlayer::elapsedTicks() const {

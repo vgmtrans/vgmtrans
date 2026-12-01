@@ -262,13 +262,13 @@ void MdiArea::newView(vgmtrans::core::AssetId asset) {
 
   if (auto it = assetToWindowMap.find(asset.value); it != assetToWindowMap.end()) {
     const InspectorWindow existing = it->second;
-    if (existing.window && existing.content && subWindowList().contains(existing.window.data()) &&
-        existing.window->widget() == existing.content.data()) {
+    if (existing.window && existing.view && subWindowList().contains(existing.window.data()) &&
+        existing.window->widget() == existing.view.data()) {
       setActiveSubWindow(existing.window.data());
       // Activation can synchronously deliver signals that close a pending tab,
       // so re-check both guarded objects before moving keyboard focus.
-      if (existing.window && existing.content && existing.window->widget() == existing.content.data()) {
-        existing.content->setFocus();
+      if (existing.window && existing.view && existing.window->widget() == existing.view.data()) {
+        existing.view->setFocus();
       }
       return;
     }
@@ -290,7 +290,7 @@ void MdiArea::newView(vgmtrans::core::AssetId asset) {
   const QString name = inspector->windowTitle();
   QMdiSubWindow* window = addSubWindow(inspector, Qt::SubWindow);
   window->setWindowIcon(assetIcon(*value));
-  assetToWindowMap.emplace(asset.value, InspectorWindow{.window = window, .content = inspector});
+  assetToWindowMap.emplace(asset.value, InspectorWindow{.window = window, .view = inspector});
   windowToAssetMap.emplace(window, asset.value);
   connect(inspector, &VGMFileView::statusChanged, this, &MdiArea::inspectorStatusChanged);
   connect(inspector, &VGMFileView::playbackSeekRequested, this, &MdiArea::playbackSeekRequested);
@@ -395,52 +395,29 @@ void MdiArea::setSeekModifierActive(bool active) {
 
 void MdiArea::setPlaybackSequence(vgmtrans::core::AssetId sequence,
                                   std::shared_ptr<const vgmtrans::core::PlaybackTimeline> timeline) {
-  if (m_playbackSequence.valid() && m_playbackSequence != sequence) {
-    const auto previous = assetToWindowMap.find(m_playbackSequence.value);
-    if (previous != assetToWindowMap.end()) {
-      if (auto* view = qobject_cast<VGMFileView*>(previous->second.content.data())) {
-        view->setPlaybackTimeline({});
-      }
+  if (m_playbackSequence != sequence) {
+    if (auto* previous = playbackView()) {
+      previous->setPlaybackTimeline({});
     }
   }
-
   m_playbackSequence = sequence;
   m_playbackTimeline = std::move(timeline);
-
-  const auto current = assetToWindowMap.find(sequence.value);
-  if (current != assetToWindowMap.end()) {
-    if (auto* view = qobject_cast<VGMFileView*>(current->second.content.data())) {
-      view->setPlaybackTimeline(m_playbackTimeline);
-      view->onPlaybackPositionChanged(m_playbackPosition, PositionChangeOrigin::HexView);
-    }
+  m_playbackPosition = 0;
+  if (auto* view = playbackView()) {
+    view->setPlaybackTimeline(m_playbackTimeline);
   }
 }
 
 void MdiArea::setPlaybackPosition(int current, int, PositionChangeOrigin origin) {
   m_playbackPosition = current;
-  if (!m_playbackSequence.valid()) {
-    return;
-  }
-  const auto found = assetToWindowMap.find(m_playbackSequence.value);
-  if (found != assetToWindowMap.end()) {
-    if (auto* view = qobject_cast<VGMFileView*>(found->second.content.data())) {
-      view->onPlaybackPositionChanged(current, origin);
-    }
+  if (auto* view = playbackView()) {
+    view->onPlaybackPositionChanged(current, origin);
   }
 }
 
-void MdiArea::clearPlayback() {
-  if (m_playbackSequence.valid()) {
-    const auto found = assetToWindowMap.find(m_playbackSequence.value);
-    if (found != assetToWindowMap.end()) {
-      if (auto* view = qobject_cast<VGMFileView*>(found->second.content.data())) {
-        view->setPlaybackTimeline({});
-      }
-    }
-  }
-  m_playbackSequence = {};
-  m_playbackTimeline.reset();
-  m_playbackPosition = 0;
+VGMFileView* MdiArea::playbackView() const {
+  const auto found = assetToWindowMap.find(m_playbackSequence.value);
+  return found == assetToWindowMap.end() ? nullptr : found->second.view.data();
 }
 
 void MdiArea::selectAsset(vgmtrans::core::AssetId asset, QWidget* caller) {
@@ -454,8 +431,8 @@ void MdiArea::selectAsset(vgmtrans::core::AssetId asset, QWidget* caller) {
   }
   const InspectorWindow inspector = it->second;
   const QPointer<QMdiSubWindow> window = inspector.window;
-  if (!window || !inspector.content || !subWindowList().contains(window.data()) ||
-      window->widget() != inspector.content.data()) {
+  if (!window || !inspector.view || !subWindowList().contains(window.data()) ||
+      window->widget() != inspector.view.data()) {
     if (window) {
       windowToAssetMap.erase(window.data());
     }

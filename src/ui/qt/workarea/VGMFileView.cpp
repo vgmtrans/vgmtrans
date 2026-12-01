@@ -169,19 +169,13 @@ void VGMFileView::setSeekModifierActive(bool active) {
   hexView_->setSeekModifierActive(active);
 }
 
-void VGMFileView::setPlaybackAnnotations(const std::vector<vgmtrans::core::SourceAnnotationId>& annotations,
-                                         const std::vector<QColor>& colors) {
-  hexView_->setPlaybackActive(!annotations.empty());
-  hexView_->setPlaybackSelectionsForAnnotations(annotations, colors);
-  treeView_->setPlaybackAnnotations(annotations);
-}
-
 void VGMFileView::setPlaybackTimeline(std::shared_ptr<const vgmtrans::core::PlaybackTimeline> timeline) {
   playbackTimeline_ = std::move(timeline);
   lastPlaybackAnnotations_.clear();
   lastPlaybackColors_.clear();
   lastPlaybackPosition_ = 0;
-  clearPlaybackAnnotations(false);
+  hexView_->clearPlaybackSelections();
+  treeView_->setPlaybackAnnotations({});
 }
 
 void VGMFileView::onPlaybackPositionChanged(int current, PositionChangeOrigin origin) {
@@ -211,7 +205,7 @@ void VGMFileView::onPlaybackPositionChanged(int current, PositionChangeOrigin or
       continue;
     }
     annotations.push_back(span.annotation);
-    const u32 colorIndex = span.channel.value_or(playbackTrackIndex(span.annotation));
+    const u32 colorIndex = span.channel ? *span.channel : playbackTrackIndex(span.annotation);
     colors.push_back(QColor::fromHsv(static_cast<int>((colorIndex * 43) % 360), 190, 235));
   }
 
@@ -219,15 +213,10 @@ void VGMFileView::onPlaybackPositionChanged(int current, PositionChangeOrigin or
     hexView_->requestPlaybackFrame();
     return;
   }
-  lastPlaybackAnnotations_ = annotations;
-  lastPlaybackColors_ = colors;
-  setPlaybackAnnotations(annotations, colors);
-}
-
-void VGMFileView::clearPlaybackAnnotations(bool fade) {
-  hexView_->clearPlaybackSelections(fade);
-  hexView_->setPlaybackActive(false);
-  treeView_->setPlaybackAnnotations({});
+  hexView_->setPlaybackSelectionsForAnnotations(annotations, colors);
+  treeView_->setPlaybackAnnotations(annotations);
+  lastPlaybackAnnotations_ = std::move(annotations);
+  lastPlaybackColors_ = std::move(colors);
 }
 
 void VGMFileView::refreshStatus() {
