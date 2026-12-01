@@ -954,6 +954,27 @@ void exportDiagnosticsPreserveSourceRanges() {
          "DLS export should reject sample-only output after every instrument region fails to resolve");
 }
 
+void stereoSampleOmissionIsOnlyASoundFontWarning() {
+  SourceStore sources;
+  const auto source = sources.add(SourceFile{.name = "mixed.pcm"}, {1, 2, 3, 4});
+  const AssetId id{1};
+  const Sample mono{.name = "Mono", .codec = AudioCodec::PcmS8, .encodedData = {source, 0, 2}};
+  const Sample stereo{.name = "Stereo", .codec = AudioCodec::PcmS8, .encodedData = {source, 2, 2}, .channels = 2};
+  const SoundBankAsset bank{
+      .metadata = {.id = id},
+      .instruments = {{.regions = {{.sample = SampleRef::resolved(id, 0)}, {.sample = SampleRef::resolved(id, 1)}}}},
+      .localSamples = {.samples = {mono, stereo}},
+  };
+  const SynthExportInput input{.soundBanks = prepareSynthBanksForTest(std::span{&bank, 1})};
+  const auto sf2 = buildSoundFont2(input, sources);
+  expect(containsAscii(sf2.bytes, "Mono") && !containsAscii(sf2.bytes, "Stereo") && sf2.diagnostics.size() == 1 &&
+             sf2.diagnostics.front().severity == Severity::Warning,
+         "SoundFont should export the mono sample with just the stereo omission warning");
+  expectDiagnosticRange(sf2.diagnostics, "Skipping non-mono sample for SoundFont2 export", stereo.encodedData);
+  const auto dls = buildDls(input, sources);
+  expect(containsAscii(dls.bytes, "Stereo") && dls.diagnostics.empty(), "DLS should include the stereo sample");
+}
+
 void collectionPlaybackPreparesOneRenderedMidiAndSoundFontPair() {
   SourceStore sources;
   const SourceId source = sources.add(SourceFile{.name = "playback.brr"}, {0x01, 0, 0, 0, 0, 0, 0, 0, 0});
@@ -1175,6 +1196,7 @@ void runValueCollectionExportTests() {
   collectionBindingProducesAnImmutableInstrumentView();
   synthOnlyExportRendersSequencesWithoutOriginalModulation();
   exportDiagnosticsPreserveSourceRanges();
+  stereoSampleOmissionIsOnlyASoundFontWarning();
   collectionPlaybackPreparesOneRenderedMidiAndSoundFontPair();
   synthPreparationKeepsSampleIdentityAndPhaseOrdering();
 }

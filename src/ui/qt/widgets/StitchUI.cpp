@@ -9,6 +9,7 @@
 #include "application/WorkspaceController.h"
 #include "ColorHelpers.h"
 #include "models/ValueModels.h"
+#include "util/DiagnosticMessages.h"
 #include "util/UIHelpers.h"
 #include "value/export/CollectionStitch.h"
 #include "widgets/EmptyStateWidget.h"
@@ -110,24 +111,6 @@ std::string buildExportSuccessMessage(const std::filesystem::path& midiPath, con
   return message;
 }
 
-std::string diagnosticText(const vgmtrans::core::CollectionStitchResult& result) {
-  std::string text;
-  std::unordered_set<std::string> seen;
-  const auto add = [&](const std::vector<vgmtrans::core::Diagnostic>& diagnostics) {
-    for (const auto& diagnostic : diagnostics) {
-      if (!diagnostic.message.empty() && seen.insert(diagnostic.message).second) {
-        if (!text.empty()) {
-          text += '\n';
-        }
-        text += diagnostic.message;
-      }
-    }
-  };
-  add(result.midi.diagnostics);
-  add(result.soundFont.diagnostics);
-  return text;
-}
-
 bool writeArtifact(const std::filesystem::path& path, const vgmtrans::core::Artifact& artifact, std::string& error) {
   QSaveFile file(QString::fromStdWString(path.wstring()));
   if (!file.open(QIODevice::WriteOnly)) {
@@ -187,9 +170,11 @@ bool exportStitchedCollections(vgmtrans::ui::WorkspaceController& workspace,
     showToast(QString::fromUtf8(error.what()), ToastType::Error, 15000);
     return false;
   }
+  auto messages = vgmtrans::ui::exportMessages(result.midi) + vgmtrans::ui::exportMessages(result.soundFont);
+  messages.removeDuplicates();
+  const QString details = messages.join(QLatin1Char('\n'));
   if (!result.complete()) {
-    const std::string details = diagnosticText(result);
-    showToast(QString::fromStdString(details.empty() ? "Failed to stitch selected collections." : details),
+    showToast(details.isEmpty() ? QStringLiteral("Failed to stitch selected collections.") : details,
               ToastType::Error, 15000);
     return false;
   }
@@ -200,8 +185,11 @@ bool exportStitchedCollections(vgmtrans::ui::WorkspaceController& workspace,
     return false;
   }
 
-  showToast(QString::fromStdString(buildExportSuccessMessage(midiPath, sf2Path, result, workspace.snapshot())),
-            ToastType::Success, 10000);
+  QString message = QString::fromStdString(buildExportSuccessMessage(midiPath, sf2Path, result, workspace.snapshot()));
+  if (!details.isEmpty()) {
+    message += QStringLiteral("\n\n") + details;
+  }
+  showToast(message, details.isEmpty() ? ToastType::Success : ToastType::Warning, 10000);
   return true;
 }
 

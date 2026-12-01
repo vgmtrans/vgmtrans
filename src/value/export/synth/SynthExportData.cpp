@@ -39,7 +39,7 @@ struct SynthSampleIndexKey {
   friend auto operator<=>(const SynthSampleIndexKey&, const SynthSampleIndexKey&) = default;
 };
 
-// A requested sample variant has no output index until decoding succeeds.
+// Requested variants have no output index until decoded. Deliberately omitted variants are erased.
 using SynthSampleIndexMap = std::map<SynthSampleIndexKey, std::optional<u32>>;
 
 constexpr double kPerceivedHalfLoudnessDb = 10.0;
@@ -99,6 +99,7 @@ void decodeSynthPool(PreparedSynthData& prepared, SynthSampleIndexMap& indexes, 
       prepared.diagnostics.push_back(exportWarning(
           options.nonMonoWarning.empty() ? "Skipping non-mono sample for synth export" : options.nonMonoWarning,
           sample.encodedData));
+      indexes.erase(first, last);
       continue;
     }
 
@@ -174,8 +175,11 @@ void resolveSynthInstruments(PreparedSynthData& prepared, const SynthSampleIndex
           .modulation = lowerModulation(instrument.modulation),
       };
       for (auto& region : sampleRegionResponses(instrument.regions, step)) {
-        const auto sample = samples.at(sampleKey(region, selectedBank));
-        if (!sample) {
+        const auto sample = samples.find(sampleKey(region, selectedBank));
+        if (sample == samples.end()) {
+          continue;
+        }
+        if (!sample->second) {
           prepared.diagnostics.push_back(exportError("Region sample reference was not found", region.range));
           continue;
         }
@@ -183,7 +187,7 @@ void resolveSynthInstruments(PreparedSynthData& prepared, const SynthSampleIndex
         auto modulation = lowerModulation(region.modulation);
         resolvedInstrument.regions.push_back(ResolvedSynthRegion{
             .region = std::move(region),
-            .sampleIndex = *sample,
+            .sampleIndex = *sample->second,
             .modulation = std::move(modulation),
         });
       }

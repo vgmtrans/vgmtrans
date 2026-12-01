@@ -9,6 +9,7 @@
 
 #include "application/WorkspaceController.h"
 #include "models/ValueModels.h"
+#include "util/DiagnosticMessages.h"
 #include "util/UIHelpers.h"
 #include "value/scan/FormatModule.h"
 #include "value/scan/ScanResultBuilder.h"
@@ -39,6 +40,13 @@ void batchSaveKeepsBothOriginals() {
   }
   expect(std::ifstream(output / "song.spc").get() == 'a' && std::ifstream(output / "song (2).spc").get() == 'b',
          "batch saving two originals with the same filename should retain both files");
+}
+
+void partialExportShowsItsWarning() {
+  const Artifact partial{.bytes = {1},
+                         .diagnostics = {{.severity = Severity::Warning, .message = "Skipped stereo sample"}}};
+  expect(exportMessages(partial, "Export failed") == QStringList{"Skipped stereo sample"},
+         "writing a partial file should still show the export warning");
 }
 
 ScanResult scanUiProbe(const ScanInput& input) {
@@ -213,6 +221,7 @@ int main(int argc, char* argv[]) {
   QCoreApplication app(argc, argv);
   try {
     batchSaveKeepsBothOriginals();
+    partialExportShowsItsWarning();
     workspacePublishesModelsAndRemovesSourceFamilies();
     workspaceDoesNotPublishEmptyScansAsSources();
     std::cout << "Value Qt model tests passed\n";

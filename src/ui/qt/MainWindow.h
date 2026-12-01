@@ -14,7 +14,6 @@
 
 #include <filesystem>
 #include <span>
-#include <vector>
 
 class QWidget;
 class QAbstractItemView;
@@ -109,10 +108,8 @@ private:
   void removeSelectedSources();
   void removeSelectedAssets();
   void saveOriginal(QAbstractItemView* view, OriginalItemKind kind);
-  void saveArtifact(const QModelIndex& index, vgmtrans::core::Artifact artifact, const QString& failureMessage,
-                    const char* extension);
-  void saveArtifacts(const QModelIndex& index, std::vector<vgmtrans::core::Artifact> artifacts,
-                     const QString& failureMessage);
+  void saveArtifacts(const QModelIndex& index, std::span<const vgmtrans::core::Artifact> artifacts,
+                     const QString& failureMessage, const char* extension = nullptr);
   [[nodiscard]] QAbstractItemView* activeAssetView() const;
   void exportSequenceMidi(const QModelIndex& index);
   void exportSoundBank(const QModelIndex& index, vgmtrans::core::SynthExportFormat format);

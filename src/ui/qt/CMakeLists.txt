@@ -107,6 +107,7 @@ target_sources(vgmtrans
       services/Settings.h
       util/CapsuleText.h
       util/ColorHelpers.h
+      util/DiagnosticMessages.h
       util/ExternalUrl.h
       util/Colors.h
       util/InstructionHintLayout.h

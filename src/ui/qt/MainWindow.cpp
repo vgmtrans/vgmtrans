@@ -20,6 +20,7 @@
 #include "StatusBarContent.h"
 #include "TitleBar.h"
 #include "util/ColorHelpers.h"
+#include "util/DiagnosticMessages.h"
 #include "util/UIHelpers.h"
 #include <version.h>
 #include "widgets/FixedHeightListDelegate.h"
@@ -34,6 +35,7 @@
 #include "workarea/MdiArea.h"
 
 #include <algorithm>
+#include <array>
 #include <exception>
 #include <filesystem>
 #include <limits>
@@ -290,17 +292,6 @@ bool selectIdInView(QAbstractItemView* view, u32 id, bool assetOnly, bool clearW
     view->selectionModel()->clearSelection();
   }
   return false;
-}
-
-QString diagnosticMessages(const std::vector<vgmtrans::core::Diagnostic>& diagnostics, const QString& fallback) {
-  QStringList messages;
-  for (const auto& diagnostic : diagnostics) {
-    const QString message = QString::fromStdString(diagnostic.message);
-    if (!message.isEmpty() && !messages.contains(message)) {
-      messages.push_back(message);
-    }
-  }
-  return messages.isEmpty() ? fallback : messages.join(QLatin1Char('\n'));
 }
 
 void applySequenceRenderSettings(vgmtrans::core::SequenceRenderOptions& options) {
@@ -693,51 +684,24 @@ void MainWindow::saveOriginal(QAbstractItemView* view, OriginalItemKind kind) {
   }
 }
 
-void MainWindow::saveArtifact(const QModelIndex& index, vgmtrans::core::Artifact artifact,
-                              const QString& failureMessage, const char* extension) {
+void MainWindow::saveArtifacts(const QModelIndex& index, std::span<const vgmtrans::core::Artifact> artifacts,
+                               const QString& failureMessage, const char* extension) {
   const QString title = index.data(Qt::DisplayRole).toString();
-  if (artifact.bytes.empty()) {
-    const QString message = diagnosticMessages(artifact.diagnostics, failureMessage);
-    statusBarContent->setStatus(title, message);
-    showToast(message, ToastType::Error, 15000);
-    return;
-  }
-
-  const std::filesystem::path path = openSaveFileDialog(artifact.filename, extension);
-  if (path.empty()) {
-    return;
-  }
-
-  QSaveFile file(pathText(path));
-  const auto size = static_cast<qsizetype>(artifact.bytes.size());
-  if (!file.open(QIODevice::WriteOnly) ||
-      file.write(reinterpret_cast<const char*>(artifact.bytes.data()), size) != size || !file.commit()) {
-    const QString message = file.errorString();
-    statusBarContent->setStatus(title, message);
-    showToast(message, ToastType::Error, 15000);
-    return;
-  }
-  statusBarContent->setStatus(title, tr("Wrote %1").arg(pathText(path)));
-}
-
-void MainWindow::saveArtifacts(const QModelIndex& index, std::vector<vgmtrans::core::Artifact> artifacts,
-                               const QString& failureMessage) {
-  const QString title = index.data(Qt::DisplayRole).toString();
-  QStringList errors;
+  QStringList messages;
   for (const auto& artifact : artifacts) {
-    if (artifact.bytes.empty()) {
-      errors.push_back(diagnosticMessages(artifact.diagnostics, failureMessage));
-    }
+    messages.append(vgmtrans::ui::exportMessages(artifact, failureMessage));
   }
+  messages.removeDuplicates();
   if (std::ranges::none_of(artifacts, [](const auto& artifact) { return !artifact.bytes.empty(); })) {
-    const QString message = errors.isEmpty() ? failureMessage : errors.join(QLatin1Char('\n'));
+    const QString message = messages.isEmpty() ? failureMessage : messages.join(QLatin1Char('\n'));
     statusBarContent->setStatus(title, message);
     showToast(message, ToastType::Error, 15000);
     return;
   }
 
-  const std::filesystem::path directory = openSaveDirDialog();
-  if (directory.empty()) {
+  const bool singleFile = artifacts.size() == 1 && extension != nullptr;
+  const auto destination = singleFile ? openSaveFileDialog(artifacts.front().filename, extension) : openSaveDirDialog();
+  if (destination.empty()) {
     return;
   }
 
@@ -746,18 +710,21 @@ void MainWindow::saveArtifacts(const QModelIndex& index, std::vector<vgmtrans::c
     if (artifact.bytes.empty()) {
       continue;
     }
-    QSaveFile file(pathText(directory / artifact.filename));
+    QSaveFile file(pathText(singleFile ? destination : destination / artifact.filename));
     const auto size = static_cast<qsizetype>(artifact.bytes.size());
     if (!file.open(QIODevice::WriteOnly) ||
         file.write(reinterpret_cast<const char*>(artifact.bytes.data()), size) != size || !file.commit()) {
-      errors.push_back(file.errorString());
+      messages.push_back(file.errorString());
     } else {
       ++written;
     }
   }
-  statusBarContent->setStatus(title, tr("Wrote %1 file(s)").arg(static_cast<qulonglong>(written)));
-  if (!errors.isEmpty()) {
-    showToast(errors.join(QLatin1Char('\n')), ToastType::Error, 15000);
+  const QString status = singleFile && written ? tr("Wrote %1").arg(pathText(destination))
+                                              : tr("Wrote %1 file(s)").arg(static_cast<qulonglong>(written));
+  statusBarContent->setStatus(title, status);
+  if (!messages.isEmpty()) {
+    const auto type = written == artifacts.size() ? ToastType::Warning : ToastType::Error;
+    showToast(messages.join(QLatin1Char('\n')), type, 15000);
   }
 }
 
@@ -777,10 +744,9 @@ void MainWindow::exportSequenceMidi(const QModelIndex& index) {
   applyMidiExportSettings(request);
 
   try {
-    saveArtifact(
-        index,
-        m_workspace.exportSequenceMidi(vgmtrans::core::AssetId{index.data(vgmtrans::ui::IdRole).toUInt()}, request),
-        tr("The sequence could not be exported as MIDI."), "mid");
+    const auto id = vgmtrans::core::AssetId{index.data(vgmtrans::ui::IdRole).toUInt()};
+    saveArtifacts(index, std::array{m_workspace.exportSequenceMidi(id, request)},
+                  tr("The sequence could not be exported as MIDI."), "mid");
   } catch (const std::exception& error) {
     const QString message = QString::fromUtf8(error.what());
     statusBarContent->setStatus(index.data(Qt::DisplayRole).toString(), message);
@@ -804,11 +770,10 @@ void MainWindow::exportSoundBank(const QModelIndex& index, vgmtrans::core::Synth
   }
   const bool soundFont = format == vgmtrans::core::SynthExportFormat::SoundFont2;
   try {
-    auto artifact = m_workspace.exportSoundBank(soundBank, format, request);
-    saveArtifact(index, std::move(artifact),
-                 soundFont ? tr("The sound bank could not be exported as SF2.")
-                           : tr("The sound bank could not be exported as DLS."),
-                 soundFont ? "sf2" : "dls");
+    saveArtifacts(index, std::array{m_workspace.exportSoundBank(soundBank, format, request)},
+                  soundFont ? tr("The sound bank could not be exported as SF2.")
+                            : tr("The sound bank could not be exported as DLS."),
+                  soundFont ? "sf2" : "dls");
   } catch (const std::exception& error) {
     const QString message = QString::fromUtf8(error.what());
     statusBarContent->setStatus(index.data(Qt::DisplayRole).toString(), message);
@@ -850,8 +815,10 @@ void MainWindow::togglePlayback() {
   try {
     auto playback = m_workspace.preparePlayback(collection, request);
     if (!playback.playable()) {
-      const QString message =
-          diagnosticMessages(playback.diagnostics, tr("The collection could not be prepared for playback."));
+      auto messages = vgmtrans::ui::diagnosticMessages(playback.diagnostics,
+                                                      tr("The collection could not be prepared for playback."));
+      messages.removeDuplicates();
+      const QString message = messages.join(QLatin1Char('\n'));
       statusBarContent->setStatus(current.data(Qt::DisplayRole).toString(), message);
       showToast(message, ToastType::Error, 15000);
       return;
