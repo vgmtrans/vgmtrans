@@ -229,10 +229,8 @@ std::span<const vgmtrans::core::AssetId> SequencePlayer::activeAssets() const no
                          : std::span<const vgmtrans::core::AssetId>{};
 }
 
-std::span<const vgmtrans::core::SourcePlaybackSpan> SequencePlayer::activeSourceSpans() const noexcept {
-  return activePlayback_
-             ? std::span<const vgmtrans::core::SourcePlaybackSpan>(activePlayback_->sourceSpans)
-             : std::span<const vgmtrans::core::SourcePlaybackSpan>{};
+std::shared_ptr<const vgmtrans::core::PlaybackTimeline> SequencePlayer::activeTimeline() const noexcept {
+  return activePlayback_ ? activePlayback_->timeline : nullptr;
 }
 
 int SequencePlayer::elapsedTicks() const {

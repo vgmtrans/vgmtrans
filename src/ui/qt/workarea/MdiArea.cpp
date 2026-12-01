@@ -285,8 +285,7 @@ void MdiArea::newView(vgmtrans::core::AssetId asset) {
   auto* inspector = new VGMFileView(std::move(inspection), *value);
   inspector->setSeekModifierActive(m_seekModifierActive);
   if (asset == m_playbackSequence) {
-    inspector->setPlaybackTimeline(m_playbackSpans);
-    inspector->onPlaybackPositionChanged(m_playbackPosition, m_playbackMaximum, PositionChangeOrigin::HexView);
+    inspector->setPlaybackTimeline(m_playbackTimeline);
   }
   const QString name = inspector->windowTitle();
   QMdiSubWindow* window = addSubWindow(inspector, Qt::SubWindow);
@@ -358,6 +357,9 @@ void MdiArea::onSubWindowActivated(QMdiSubWindow* window) {
   if (auto* view = activeFileView()) {
     view->setSeekModifierActive(m_seekModifierActive);
     view->refreshStatus();
+    if (view->asset() == m_playbackSequence) {
+      view->onPlaybackPositionChanged(m_playbackPosition, PositionChangeOrigin::HexView);
+    }
   }
 }
 
@@ -392,7 +394,7 @@ void MdiArea::setSeekModifierActive(bool active) {
 }
 
 void MdiArea::setPlaybackSequence(vgmtrans::core::AssetId sequence,
-                                  std::span<const vgmtrans::core::SourcePlaybackSpan> timeline) {
+                                  std::shared_ptr<const vgmtrans::core::PlaybackTimeline> timeline) {
   if (m_playbackSequence.valid() && m_playbackSequence != sequence) {
     const auto previous = assetToWindowMap.find(m_playbackSequence.value);
     if (previous != assetToWindowMap.end()) {
@@ -403,27 +405,26 @@ void MdiArea::setPlaybackSequence(vgmtrans::core::AssetId sequence,
   }
 
   m_playbackSequence = sequence;
-  m_playbackSpans.assign(timeline.begin(), timeline.end());
+  m_playbackTimeline = std::move(timeline);
 
   const auto current = assetToWindowMap.find(sequence.value);
   if (current != assetToWindowMap.end()) {
     if (auto* view = qobject_cast<VGMFileView*>(current->second.content.data())) {
-      view->setPlaybackTimeline(m_playbackSpans);
-      view->onPlaybackPositionChanged(m_playbackPosition, m_playbackMaximum, PositionChangeOrigin::HexView);
+      view->setPlaybackTimeline(m_playbackTimeline);
+      view->onPlaybackPositionChanged(m_playbackPosition, PositionChangeOrigin::HexView);
     }
   }
 }
 
-void MdiArea::setPlaybackPosition(int current, int maximum, PositionChangeOrigin origin) {
+void MdiArea::setPlaybackPosition(int current, int, PositionChangeOrigin origin) {
   m_playbackPosition = current;
-  m_playbackMaximum = maximum;
   if (!m_playbackSequence.valid()) {
     return;
   }
   const auto found = assetToWindowMap.find(m_playbackSequence.value);
   if (found != assetToWindowMap.end()) {
     if (auto* view = qobject_cast<VGMFileView*>(found->second.content.data())) {
-      view->onPlaybackPositionChanged(current, maximum, origin);
+      view->onPlaybackPositionChanged(current, origin);
     }
   }
 }
@@ -438,9 +439,8 @@ void MdiArea::clearPlayback() {
     }
   }
   m_playbackSequence = {};
-  m_playbackSpans.clear();
+  m_playbackTimeline.reset();
   m_playbackPosition = 0;
-  m_playbackMaximum = 1;
 }
 
 void MdiArea::selectAsset(vgmtrans::core::AssetId asset, QWidget* caller) {

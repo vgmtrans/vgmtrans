@@ -158,10 +158,10 @@ void VGMFileView::seekToAnnotation(vgmtrans::core::SourceAnnotationId annotation
     return;
   }
   emit seekToAnnotationRequested(annotation);
-  const auto found = std::ranges::find_if(
-      playbackTimeline_, [annotation](const auto& span) { return span.annotation == annotation; });
-  if (found != playbackTimeline_.end()) {
-    emit playbackSeekRequested(boundedInt(found->beginTick), PositionChangeOrigin::HexView);
+  if (playbackTimeline_) {
+    if (const auto tick = playbackTimeline_->firstTickFor(annotation)) {
+      emit playbackSeekRequested(boundedInt(*tick), PositionChangeOrigin::HexView);
+    }
   }
 }
 
@@ -176,7 +176,7 @@ void VGMFileView::setPlaybackAnnotations(const std::vector<vgmtrans::core::Sourc
   treeView_->setPlaybackAnnotations(annotations);
 }
 
-void VGMFileView::setPlaybackTimeline(std::vector<vgmtrans::core::SourcePlaybackSpan> timeline) {
+void VGMFileView::setPlaybackTimeline(std::shared_ptr<const vgmtrans::core::PlaybackTimeline> timeline) {
   playbackTimeline_ = std::move(timeline);
   lastPlaybackAnnotations_.clear();
   lastPlaybackColors_.clear();
@@ -184,45 +184,29 @@ void VGMFileView::setPlaybackTimeline(std::vector<vgmtrans::core::SourcePlayback
   clearPlaybackAnnotations(false);
 }
 
-void VGMFileView::onPlaybackPositionChanged(int current, int maximum, PositionChangeOrigin origin) {
-  if (!isVisible() || playbackTimeline_.empty()) {
+void VGMFileView::onPlaybackPositionChanged(int current, PositionChangeOrigin origin) {
+  if (!isVisible() || !playbackTimeline_) {
     return;
   }
 
-  const int tickDifference = current - lastPlaybackPosition_;
-  std::vector<vgmtrans::core::SourcePlaybackSpan> spans;
-  switch (origin) {
-    case PositionChangeOrigin::Playback:
-      spans = tickDifference >= 0 && tickDifference <= 20
-                  ? playbackSpansInRange(lastPlaybackPosition_, current)
-                  : playbackSpansInRange(current, current);
-      break;
-    case PositionChangeOrigin::SeekBar:
-      if (tickDifference >= -500 && tickDifference <= 500) {
-        spans =
-            playbackSpansInRange(std::min(lastPlaybackPosition_, current), std::max(lastPlaybackPosition_, current));
-        // Passed-through events remain visible for this frame. The immediate
-        // HexView-origin refresh retains only events active at the destination,
-        // allowing the rest to use the renderer's existing fade path.
-        QTimer::singleShot(0, this, [this, current, maximum] {
-          onPlaybackPositionChanged(current, maximum, PositionChangeOrigin::HexView);
-        });
-      } else {
-        spans = playbackSpansInRange(current, current);
-      }
-      break;
-    case PositionChangeOrigin::HexView:
-      spans = playbackSpansInRange(current, current);
-      break;
-  }
+  const auto delta = static_cast<s64>(current) - lastPlaybackPosition_;
+  const bool shortAdvance = origin == PositionChangeOrigin::Playback && delta >= 0 && delta <= 20;
+  const bool shortSeek = origin == PositionChangeOrigin::SeekBar && delta >= -500 && delta <= 500;
+  const int from = shortAdvance || shortSeek ? lastPlaybackPosition_ : current;
   lastPlaybackPosition_ = current;
+  if (shortSeek) {
+    // Show passed-through events for one frame, then fade all but the destination.
+    QTimer::singleShot(0, this, [this, current, timeline = playbackTimeline_] {
+      if (playbackTimeline_ == timeline && lastPlaybackPosition_ == current) {
+        onPlaybackPositionChanged(current, PositionChangeOrigin::HexView);
+      }
+    });
+  }
 
   std::vector<vgmtrans::core::SourceAnnotationId> annotations;
   std::vector<QColor> colors;
-  annotations.reserve(spans.size());
-  colors.reserve(spans.size());
   std::unordered_set<u32> seen;
-  for (const auto& span : spans) {
+  for (const auto& span : playbackTimeline_->overlapping(std::max(0, from), std::max(0, current))) {
     if (!span.annotation.valid() || !seen.insert(span.annotation.value).second) {
       continue;
     }
@@ -264,25 +248,6 @@ u32 VGMFileView::playbackTrackIndex(
     annotationId = annotation->parent.value_or(vgmtrans::core::SourceAnnotationId{});
   }
   return 0;
-}
-
-std::vector<vgmtrans::core::SourcePlaybackSpan>
-VGMFileView::playbackSpansInRange(int startTick, int endTick) const {
-  if (endTick < startTick) {
-    std::swap(startTick, endTick);
-  }
-  const u64 firstTick = static_cast<u64>(std::max(0, startTick));
-  const u64 lastTick = static_cast<u64>(std::max(0, endTick));
-  std::vector<vgmtrans::core::SourcePlaybackSpan> result;
-  for (const auto& span : playbackTimeline_) {
-    if (span.beginTick > lastTick) {
-      break;
-    }
-    if (span.endTick > firstTick) {
-      result.push_back(span);
-    }
-  }
-  return result;
 }
 
 void VGMFileView::updateStatus(vgmtrans::core::SourceInspectionItem item) {

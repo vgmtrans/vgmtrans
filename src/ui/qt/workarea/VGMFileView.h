@@ -8,9 +8,9 @@
 
 #include "PlaybackPosition.h"
 #include "util/CapsuleText.h"
+#include "value/export/PlaybackTimeline.h"
 #include "value/model/SourceInspection.h"
 #include "value/model/SessionSnapshot.h"
-#include "value/sequence/PerformanceModel.h"
 
 #include <memory>
 #include <vector>
@@ -50,8 +50,8 @@ public slots:
   void onSelectionChange(vgmtrans::core::SourceInspectionItem item);
   void seekToAnnotation(vgmtrans::core::SourceAnnotationId annotation);
   void setSeekModifierActive(bool active);
-  void setPlaybackTimeline(std::vector<vgmtrans::core::SourcePlaybackSpan> timeline);
-  void onPlaybackPositionChanged(int current, int maximum, PositionChangeOrigin origin);
+  void setPlaybackTimeline(std::shared_ptr<const vgmtrans::core::PlaybackTimeline> timeline);
+  void onPlaybackPositionChanged(int current, PositionChangeOrigin origin);
   void refreshStatus();
   void resetHexViewFont();
   void increaseHexViewFont();
@@ -71,15 +71,13 @@ private:
                               const std::vector<QColor>& colors = {});
   void clearPlaybackAnnotations(bool fade = true);
   [[nodiscard]] u32 playbackTrackIndex(vgmtrans::core::SourceAnnotationId annotation) const;
-  [[nodiscard]] std::vector<vgmtrans::core::SourcePlaybackSpan> playbackSpansInRange(int startTick,
-                                                                                    int endTick) const;
 
   std::shared_ptr<const vgmtrans::core::SourceInspection> inspection_;
   VGMFileTreeView* treeView_{};
   HexView* hexView_{};
   SnappingSplitter* splitter_{};
   QFont defaultHexFont_;
-  std::vector<vgmtrans::core::SourcePlaybackSpan> playbackTimeline_;
+  std::shared_ptr<const vgmtrans::core::PlaybackTimeline> playbackTimeline_;
   std::vector<vgmtrans::core::SourceAnnotationId> lastPlaybackAnnotations_;
   std::vector<QColor> lastPlaybackColors_;
   int lastPlaybackPosition_ = 0;

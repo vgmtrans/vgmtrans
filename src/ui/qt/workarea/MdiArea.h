@@ -9,11 +9,9 @@
 #include "PlaybackPosition.h"
 #include "util/CapsuleText.h"
 #include "value/base/CoreTypes.h"
-#include "value/sequence/PerformanceModel.h"
 
-#include <span>
+#include <memory>
 #include <unordered_map>
-#include <vector>
 
 #include <QMdiArea>
 #include <QMdiSubWindow>
@@ -24,6 +22,10 @@
 class QEvent;
 class QPaintEvent;
 class VGMFileView;
+
+namespace vgmtrans::core {
+class PlaybackTimeline;
+}
 
 namespace vgmtrans::ui {
 class WorkspaceController;
@@ -51,7 +53,7 @@ public:
   void workspaceChanged();
   void selectAsset(vgmtrans::core::AssetId asset, QWidget* caller);
   void setPlaybackSequence(vgmtrans::core::AssetId sequence,
-                           std::span<const vgmtrans::core::SourcePlaybackSpan> timeline);
+                           std::shared_ptr<const vgmtrans::core::PlaybackTimeline> timeline);
   void clearPlayback();
 
 public slots:
@@ -86,9 +88,8 @@ private:
   vgmtrans::ui::WorkspaceController* m_workspace{};
   bool m_seekModifierActive = false;
   int m_playbackPosition = 0;
-  int m_playbackMaximum = 1;
   vgmtrans::core::AssetId m_playbackSequence;
-  std::vector<vgmtrans::core::SourcePlaybackSpan> m_playbackSpans;
+  std::shared_ptr<const vgmtrans::core::PlaybackTimeline> m_playbackTimeline;
   std::unordered_map<u32, InspectorWindow> assetToWindowMap;
   std::unordered_map<QMdiSubWindow *, u32> windowToAssetMap;
   // Declared last so it disconnects subwindow callbacks before the maps are destroyed.

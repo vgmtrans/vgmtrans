@@ -12,6 +12,7 @@
 #include <bass.h>
 #include <bassmidi.h>
 
+#include <memory>
 #include <optional>
 #include <span>
 
@@ -43,7 +44,7 @@ public:
   [[nodiscard]] vgmtrans::core::CollectionId activeCollection() const noexcept;
   [[nodiscard]] vgmtrans::core::AssetId activeSequence() const noexcept;
   [[nodiscard]] std::span<const vgmtrans::core::AssetId> activeAssets() const noexcept;
-  [[nodiscard]] std::span<const vgmtrans::core::SourcePlaybackSpan> activeSourceSpans() const noexcept;
+  [[nodiscard]] std::shared_ptr<const vgmtrans::core::PlaybackTimeline> activeTimeline() const noexcept;
 
 signals:
   void stateChanged(bool playing, bool hasActiveCollection);

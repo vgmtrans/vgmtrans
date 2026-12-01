@@ -824,7 +824,7 @@ void MainWindow::togglePlayback() {
       return;
     }
     if (m_sequence_player->load(std::move(playback))) {
-      MdiArea::the()->setPlaybackSequence(m_sequence_player->activeSequence(), m_sequence_player->activeSourceSpans());
+      MdiArea::the()->setPlaybackSequence(m_sequence_player->activeSequence(), m_sequence_player->activeTimeline());
     }
   } catch (const std::exception& error) {
     const QString message = QString::fromUtf8(error.what());

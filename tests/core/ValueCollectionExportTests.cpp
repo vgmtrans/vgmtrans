@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <ranges>
 #include <span>
 #include <utility>
 
@@ -975,6 +976,29 @@ void stereoSampleOmissionIsOnlyASoundFontWarning() {
   expect(containsAscii(dls.bytes, "Stereo") && dls.diagnostics.empty(), "DLS should include the stereo sample");
 }
 
+void playbackTimelineFindsOverlapsInExecutionOrder() {
+  const std::vector<SourcePlaybackSpan> spans{
+      {.annotation = SourceAnnotationId{0}, .beginTick = 1, .endTick = 20},
+      {.annotation = SourceAnnotationId{1}, .channel = 3, .beginTick = 2, .endTick = 4},
+      {.annotation = SourceAnnotationId{1}, .channel = 7, .beginTick = 2, .endTick = 3},
+      {.annotation = SourceAnnotationId{2}, .beginTick = 4, .endTick = 5},
+      {.annotation = SourceAnnotationId{1}, .channel = 3, .beginTick = 18, .endTick = 22},
+  };
+  const PlaybackTimeline timeline(spans);
+  for (u64 first = 0; first <= 23; ++first) {
+    for (u64 last = first; last <= 23; ++last) {
+      auto expected = spans | std::views::filter([=](const auto& span) {
+        return span.beginTick <= last && first < span.endTick;
+      });
+      expect(std::ranges::equal(timeline.overlapping(first, last), expected) &&
+                 std::ranges::equal(timeline.overlapping(last, first), expected),
+             "forward and backward queries should include every overlapping span in execution order");
+    }
+  }
+  expect(timeline.firstTickFor(SourceAnnotationId{1}) == 2 && !timeline.firstTickFor(SourceAnnotationId{3}),
+         "seeking should find the first execution of an annotation and skip absent annotations");
+}
+
 void collectionPlaybackPreparesOneRenderedMidiAndSoundFontPair() {
   SourceStore sources;
   const SourceId source = sources.add(SourceFile{.name = "playback.brr"}, {0x01, 0, 0, 0, 0, 0, 0, 0, 0});
@@ -1044,11 +1068,11 @@ void collectionPlaybackPreparesOneRenderedMidiAndSoundFontPair() {
   expect(playback.soundFont.size() >= 12 &&
              std::string(playback.soundFont.begin() + 8, playback.soundFont.begin() + 12) == "sfbk",
          "prepared playback should contain an SF2 RIFF file");
-  expect(playback.sourceSpans ==
-             std::vector<SourcePlaybackSpan>{
-                 {.annotation = SourceAnnotationId{40}, .beginTick = 0, .endTick = 4},
-                 {.annotation = SourceAnnotationId{41}, .beginTick = 4, .endTick = 5},
-             },
+  const std::vector<SourcePlaybackSpan> expectedSpans{
+      {.annotation = SourceAnnotationId{40}, .beginTick = 0, .endTick = 4},
+      {.annotation = SourceAnnotationId{41}, .beginTick = 4, .endTick = 5},
+  };
+  expect(playback.timeline && std::ranges::equal(playback.timeline->overlapping(0, 5), expectedSpans),
          "prepared playback should retain the VM source timeline used by inspectors");
 
   test::SessionSnapshotBuilder sequenceOnlyBuilder;
@@ -1197,6 +1221,7 @@ void runValueCollectionExportTests() {
   synthOnlyExportRendersSequencesWithoutOriginalModulation();
   exportDiagnosticsPreserveSourceRanges();
   stereoSampleOmissionIsOnlyASoundFontWarning();
+  playbackTimelineFindsOverlapsInExecutionOrder();
   collectionPlaybackPreparesOneRenderedMidiAndSoundFontPair();
   synthPreparationKeepsSampleIdentityAndPhaseOrdering();
 }

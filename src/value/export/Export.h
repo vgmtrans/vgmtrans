@@ -7,7 +7,9 @@
 #pragma once
 
 #include "value/export/ExportTypes.h"
-#include "value/sequence/PerformanceModel.h"
+#include "value/export/PlaybackTimeline.h"
+
+#include <memory>
 
 namespace vgmtrans::core {
 
@@ -22,7 +24,7 @@ struct CollectionPlayback {
   AssetId sequence;
   std::vector<AssetId> assetDependencies;
   std::string title;
-  std::vector<SourcePlaybackSpan> sourceSpans;
+  std::shared_ptr<const PlaybackTimeline> timeline;
   std::vector<u8> midi;
   std::vector<u8> soundFont;
   std::vector<Diagnostic> diagnostics;

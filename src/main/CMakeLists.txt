@@ -123,6 +123,7 @@ target_sources(vgmtransvaluecore
     ${PROJECT_SOURCE_DIR}/src/value/export/CollectionBinding.cpp
     ${PROJECT_SOURCE_DIR}/src/value/export/CollectionBinding.h
     ${PROJECT_SOURCE_DIR}/src/value/export/CollectionStitch.cpp
+    ${PROJECT_SOURCE_DIR}/src/value/export/PlaybackTimeline.cpp
     ${PROJECT_SOURCE_DIR}/src/value/export/ResolvedPerformance.cpp
     ${PROJECT_SOURCE_DIR}/src/value/export/ResolvedPerformance.h
     ${PROJECT_SOURCE_DIR}/src/value/export/ExportDiagnostics.h
@@ -216,6 +217,7 @@ target_sources(vgmtransvaluecore
       ${PROJECT_SOURCE_DIR}/src/value/synth/SynthMath.h
       ${PROJECT_SOURCE_DIR}/src/value/synth/Ym2151.h
       ${PROJECT_SOURCE_DIR}/src/value/export/Export.h
+      ${PROJECT_SOURCE_DIR}/src/value/export/PlaybackTimeline.h
       ${PROJECT_SOURCE_DIR}/src/value/export/CollectionStitch.h
       ${PROJECT_SOURCE_DIR}/src/value/export/ExportPolicy.h
       ${PROJECT_SOURCE_DIR}/src/value/export/ExportTypes.h
