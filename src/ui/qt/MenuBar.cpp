@@ -444,7 +444,7 @@ QMenu* MenuBar::ensureMenuForPath(const QStringList& path) {
 }
 
 void MenuBar::ensureExitActionAtBottom() {
-#if defined(Q_OS_MACOS) || defined(Q_OS_MAC)
+#if defined(Q_OS_MACOS)
   return;
 #endif
   if (m_fileMenu == nullptr || m_exitAction == nullptr) {
