@@ -9,16 +9,19 @@
 
 #include "application/WorkspaceController.h"
 #include "models/ValueModels.h"
+#include "util/UIHelpers.h"
 #include "value/scan/FormatModule.h"
 #include "value/scan/ScanResultBuilder.h"
 
 #include <QCoreApplication>
 #include <QFile>
+#include <QFileInfo>
 #include <QIcon>
 #include <QTemporaryDir>
 
 #include <array>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 
@@ -26,6 +29,17 @@ namespace {
 
 using namespace vgmtrans::core;
 using namespace vgmtrans::ui;
+
+void batchSaveKeepsBothOriginals() {
+  QTemporaryDir directory;
+  expect(directory.isValid(), "batch output directory should exist");
+  const auto output = QFileInfo(directory.path()).filesystemFilePath();
+  for (const char byte : {'a', 'b'}) {
+    std::ofstream(availableBatchPath(output, "song.spc"), std::ios::binary).put(byte);
+  }
+  expect(std::ifstream(output / "song.spc").get() == 'a' && std::ifstream(output / "song (2).spc").get() == 'b',
+         "batch saving two originals with the same filename should retain both files");
+}
 
 ScanResult scanUiProbe(const ScanInput& input) {
   ScanResultBuilder result(input, "UI Probe");
@@ -198,6 +212,7 @@ void workspaceDoesNotPublishEmptyScansAsSources() {
 int main(int argc, char* argv[]) {
   QCoreApplication app(argc, argv);
   try {
+    batchSaveKeepsBothOriginals();
     workspacePublishesModelsAndRemovesSourceFamilies();
     workspaceDoesNotPublishEmptyScansAsSources();
     std::cout << "Value Qt model tests passed\n";

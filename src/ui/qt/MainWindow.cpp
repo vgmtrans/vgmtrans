@@ -674,7 +674,7 @@ void MainWindow::saveOriginal(QAbstractItemView* view, OriginalItemKind kind) {
     const std::span<const u8> bytes =
         inspection != nullptr ? inspection->bytes() : m_workspace.sourceBytes(vgmtrans::core::SourceId{id});
     const std::filesystem::path path =
-        single ? destination : destination / safeFileName(row.data(Qt::DisplayRole).toString());
+        single ? destination : availableBatchPath(destination, safeFileName(row.data(Qt::DisplayRole).toString()));
     QSaveFile file(pathText(path));
     const auto size = static_cast<qsizetype>(bytes.size());
     if (!file.open(QIODevice::WriteOnly) ||

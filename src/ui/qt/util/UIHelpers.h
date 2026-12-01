@@ -11,6 +11,7 @@
 #include <string_view>
 
 #include <QColor>
+#include <QFileInfo>
 #include <QIcon>
 #include <QPalette>
 #include <QSize>
@@ -42,3 +43,14 @@ QString toolBarTextButtonStyle(const QPalette &palette, int leftMargin = 0);
 std::filesystem::path openSaveDirDialog();
 std::filesystem::path openSaveFileDialog(const std::filesystem::path& suggested_filename, const std::string& extension);
 std::filesystem::path openFolderDialog(const std::filesystem::path& suggestedPath, std::string_view reason);
+
+[[nodiscard]] inline std::filesystem::path availableBatchPath(const std::filesystem::path& directory,
+                                                              const std::filesystem::path& filename) {
+  auto path = directory / filename;
+  for (unsigned copy = 2; QFileInfo(path).exists(); ++copy) {
+    path = directory / filename.stem();
+    path += " (" + std::to_string(copy) + ")";
+    path += filename.extension();
+  }
+  return path;
+}
