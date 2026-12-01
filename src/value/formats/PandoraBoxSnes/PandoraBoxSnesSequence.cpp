@@ -6,6 +6,7 @@
 
 #include "value/formats/PandoraBoxSnes/PandoraBoxSnes.h"
 
+#include "value/formats/RepeatPairs.h"
 #include "value/sequence/CommandSourceMap.h"
 #include "value/sequence/CompilerCursor.h"
 #include "value/sequence/SequenceProgramConfig.h"
@@ -14,7 +15,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <map>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -78,53 +78,22 @@ constexpr std::array<std::array<s8, 8>, 4> kFirPresets{{
   return opcode <= 0xf6 ? sizes[opcode - 0xe0] : 0;
 }
 
-struct RepeatInfo {
-  Address start;
-  Address end;
-  u8 plays;
-  u8 slot;
-
-  [[nodiscard]] bool isInfinite() const { return plays == 0 || plays == 0xff; }
-};
-
-struct TrackLayout {
-  std::map<u32, RepeatInfo> repeats;
-};
-
-[[nodiscard]] TrackLayout analyzeTrack(ByteReader reader, u32 start) {
-  struct OpenRepeat {
-    u32 command;
-    RepeatInfo info;
-    std::vector<u32> breaks;
-  };
-
-  TrackLayout layout;
-  std::vector<OpenRepeat> stack;
+[[nodiscard]] RepeatPairs pairRepeats(ByteReader reader, u32 start) {
+  RepeatPairs repeats;
   for (u32 offset = start; offset < reader.size();) {
     const u32 size = commandSize(reader, offset);
     if (size == 0 || !reader.has(offset, size)) {
       break;
     }
     const u8 opcode = reader.u8At(offset);
-    if (opcode == 0xec && stack.size() < 8) {
+    if (opcode == 0xec && repeats.depth() < 8) {
       const u8 count = reader.u8At(offset + 1);
-      stack.push_back(OpenRepeat{
-          .command = offset,
-          .info = RepeatInfo{.start = Address{offset + size}, .plays = count, .slot = static_cast<u8>(stack.size())},
-      });
-    } else if (opcode == 0xee && !stack.empty()) {
-      stack.back().breaks.push_back(offset);
-    } else if (opcode == 0xed && !stack.empty()) {
-      OpenRepeat open = std::move(stack.back());
-      stack.pop_back();
-      open.info.end = Address{offset + size};
-      layout.repeats.emplace(open.command, open.info);
-      layout.repeats.emplace(offset, open.info);
-      for (const u32 branch : open.breaks) {
-        layout.repeats.emplace(branch, open.info);
-      }
-      // No bytes after a declared infinite repeat are reachable.
-      if (open.info.isInfinite()) {
+      repeats.begin(offset, Address{offset + size}, count == 0xff ? 0u : count, static_cast<u8>(repeats.depth()));
+    } else if (opcode == 0xee) {
+      repeats.addBreak(offset);
+    } else if (opcode == 0xed) {
+      const auto* repeat = repeats.end(offset, Address{offset + size});
+      if (repeat && repeat->isInfinite()) {
         break;
       }
     }
@@ -133,7 +102,7 @@ struct TrackLayout {
       break;
     }
   }
-  return layout;
+  return repeats;
 }
 
 struct ProgramState {
@@ -227,7 +196,7 @@ struct Playback : SequencePlayback<TrackState> {
     out.reverb(enabled ? std::abs(program.echo.volume) / 128.0 : 0.0);
   }
 
-  void beginRepeat(u8 slot, u8 plays) {
+  void beginRepeat(u8 slot, u32 plays) {
     RepeatCounter repeat = vm.repeatCounter(slot);
     if (repeat.firstVisit()) {
       repeat.start(plays);
@@ -392,7 +361,7 @@ struct Playback : SequencePlayback<TrackState> {
 using Cursor = CompilerCursor<Playback>;
 
 [[nodiscard]] DecodedBytecodeCommand decodeCommand(ByteReader reader, u32 begin, const Layout& layout,
-                                                   const TrackLayout& trackLayout,
+                                                   const RepeatPairs& repeats,
                                                    std::vector<Diagnostic>* diagnostics,
                                                    std::set<u8>& programs) {
   Cursor cursor(reader, begin, kAramSize, kFormatId, diagnostics);
@@ -479,36 +448,33 @@ using Cursor = CompilerCursor<Playback>;
           .invoke<&Playback::reverb>({opcode == 0xeb});
     case 0xec: {
       auto event = cursor.command("Repeat Begin", SequenceSemantic::Repeat);
-      const u8 count = cursor.u8("count");
-      const auto found = trackLayout.repeats.find(begin);
-      if (found == trackLayout.repeats.end()) {
+      cursor.u8("count");
+      const auto* repeat = repeats.find(begin);
+      if (!repeat) {
         return event.ignore();
       }
-      cursor.derived("total_plays", found->second.isInfinite() ? 0u : count);
-      cursor.derived("destination", found->second.start, SourceValueDisplay::Address,
-                     SemanticOperandRole::RepeatTarget);
-      return found->second.isInfinite() ? event : event.invoke<&Playback::beginRepeat>({found->second.slot, count});
+      cursor.derived("total_plays", repeat->totalPlays);
+      cursor.derived("destination", repeat->bodyStart, SourceValueDisplay::Address, SemanticOperandRole::RepeatTarget);
+      return repeat->isInfinite() ? event : event.invoke<&Playback::beginRepeat>({repeat->slot, repeat->totalPlays});
     }
     case 0xed: {
       auto event = cursor.command("Repeat End", SequenceSemantic::Repeat);
-      const auto found = trackLayout.repeats.find(begin);
-      if (found == trackLayout.repeats.end()) {
+      const auto* repeat = repeats.find(begin);
+      if (!repeat) {
         return event.ignore();
       }
-      cursor.derived("destination", found->second.start, SourceValueDisplay::Address,
-                     SemanticOperandRole::RepeatTarget);
-      return found->second.isInfinite() ? event.declaredLoop(found->second.start)
-                                        : event.repeatUntil(found->second.slot, found->second.plays,
-                                                            found->second.start);
+      cursor.derived("destination", repeat->bodyStart, SourceValueDisplay::Address, SemanticOperandRole::RepeatTarget);
+      return repeat->isInfinite() ? event.declaredLoop(repeat->bodyStart)
+                                  : event.repeatUntil(repeat->slot, repeat->totalPlays, repeat->bodyStart);
     }
     case 0xee: {
       auto event = cursor.command("Repeat Break", SequenceSemantic::RepeatBreak);
-      const auto found = trackLayout.repeats.find(begin);
-      if (found == trackLayout.repeats.end() || found->second.isInfinite()) {
+      const auto* repeat = repeats.find(begin);
+      if (!repeat || repeat->isInfinite()) {
         return event.ignore();
       }
-      cursor.derived("destination", found->second.end, SourceValueDisplay::Address, SemanticOperandRole::JumpTarget);
-      return event.repeatBreak(found->second.slot, found->second.end);
+      cursor.derived("destination", repeat->afterEnd, SourceValueDisplay::Address, SemanticOperandRole::JumpTarget);
+      return event.repeatBreak(repeat->slot, repeat->afterEnd);
     }
     case 0xef:
     case 0xf0:
@@ -640,10 +606,10 @@ SequenceParse decodeSequence(ByteReader reader, const Layout& layout, AssetId se
     }
     const u16 address = *layout.tracks[track];
     const SourceRange pointer = reader.range(layout.sequenceHeaderAddress + 0x10 + track * 2, 2);
-    const TrackLayout trackLayout = analyzeTrack(reader, address);
+    const RepeatPairs repeats = pairRepeats(reader, address);
     sequence.addTrack(
         track, pointer, address,
-        [&](u32 offset) { return decodeCommand(reader, offset, layout, trackLayout, diagnostics, programs); },
+        [&](u32 offset) { return decodeCommand(reader, offset, layout, repeats, diagnostics, programs); },
         reader.le16(pointer.offset));
   }
   return SequenceParse{

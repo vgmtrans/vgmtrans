@@ -7,6 +7,7 @@
 #include "value/formats/SuzukiPS1/SuzukiPS1.h"
 
 #include "value/base/LevelScale.h"
+#include "value/formats/RepeatPairs.h"
 #include "value/sequence/CommandSourceMap.h"
 #include "value/sequence/CompilerCursor.h"
 #include "value/sequence/SequenceVm.h"
@@ -15,7 +16,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -43,10 +43,6 @@ constexpr std::array<u8, 0x7f> kCommandSize{
     2, 2, 3, 2, 4, 4, 1, 1, 2, 2, 3, 2, 4, 4, 1, 1, 4, 4, 3, 0, 0, 2, 2, 2, 0, 0, 0, 0, 0, 2, 2,
 };
 
-[[nodiscard]] u32 totalPlays(u8 encoded) {
-  return encoded == 0 ? 256 : encoded;
-}
-
 [[nodiscard]] double linearController(u8 value) {
   return LevelScale::clamp01(value / 127.0);
 }
@@ -63,16 +59,9 @@ constexpr std::array<u8, 0x7f> kCommandSize{
   return static_cast<u32>(std::lround(60000000.0 / bpm));
 }
 
-struct RepeatInfo {
-  Address start;
-  Address end;
-  u32 plays = 1;
-  u8 slot = 0;
-};
-
 struct TrackLayout {
   std::optional<Address> repeatPoint;
-  std::map<u32, RepeatInfo> repeats;
+  RepeatPairs repeats;
 };
 
 [[nodiscard]] u32 encodedSize(ByteReader reader, u32 offset, u32 end) {
@@ -93,14 +82,7 @@ struct TrackLayout {
 }
 
 [[nodiscard]] TrackLayout analyzeTrack(ByteReader reader, u32 start, u32 end) {
-  struct OpenRepeat {
-    u32 command = 0;
-    RepeatInfo info;
-    std::vector<u32> breaks;
-  };
-
   TrackLayout layout;
-  std::vector<OpenRepeat> stack;
   for (u32 offset = start; offset < end;) {
     const u32 size = encodedSize(reader, offset, end);
     if (size == 0 || offset + size > end) {
@@ -110,23 +92,13 @@ struct TrackLayout {
     if (status == 0x91) {
       layout.repeatPoint = Address{offset + size};
     } else if (status == 0x98) {
-      stack.push_back(OpenRepeat{
-          .command = offset,
-          .info = RepeatInfo{.start = Address{offset + size},
-                             .plays = totalPlays(reader.u8At(offset + 1)),
-                             .slot = static_cast<u8>(std::min<std::size_t>(stack.size(), 15))},
-      });
-    } else if (status == 0x9a && !stack.empty()) {
-      stack.back().breaks.push_back(offset);
-    } else if (status == 0x99 && !stack.empty()) {
-      OpenRepeat open = std::move(stack.back());
-      stack.pop_back();
-      open.info.end = Address{offset + size};
-      layout.repeats.emplace(open.command, open.info);
-      layout.repeats.emplace(offset, open.info);
-      for (const u32 branch : open.breaks) {
-        layout.repeats.emplace(branch, open.info);
-      }
+      const u8 count = reader.u8At(offset + 1);
+      const u8 slot = static_cast<u8>(std::min<size_t>(layout.repeats.depth(), 15));
+      layout.repeats.begin(offset, Address{offset + size}, count == 0 ? 256u : count, slot);
+    } else if (status == 0x9a) {
+      layout.repeats.addBreak(offset);
+    } else if (status == 0x99) {
+      layout.repeats.end(offset, Address{offset + size});
     }
     offset += size;
     if (status == 0x90) {
@@ -389,36 +361,34 @@ using Cursor = CompilerCursor<Playback>;
           .invoke<&Playback::timeSignature>({cursor.u8("numerator"), cursor.u8("denominator")});
     case 0x98: {
       auto event = cursor.command("Repeat Begin", SequenceSemantic::Repeat);
-      const u8 rawCount = cursor.u8("count");
-      const auto found = layout.repeats.find(begin);
-      if (found == layout.repeats.end()) {
+      cursor.u8("count");
+      const auto* repeat = layout.repeats.find(begin);
+      if (!repeat) {
         return event.ignore();
       }
-      cursor.derived("total_plays", totalPlays(rawCount));
-      cursor.derived("destination", found->second.start, SourceValueDisplay::Address,
-                     SemanticOperandRole::RepeatTarget);
-      return event.invoke<&Playback::beginRepeat>({found->second.slot});
+      cursor.derived("total_plays", repeat->totalPlays);
+      cursor.derived("destination", repeat->bodyStart, SourceValueDisplay::Address, SemanticOperandRole::RepeatTarget);
+      return event.invoke<&Playback::beginRepeat>({repeat->slot});
     }
     case 0x99: {
       auto event = cursor.command("Repeat End", SequenceSemantic::Repeat);
-      const auto found = layout.repeats.find(begin);
-      if (found == layout.repeats.end()) {
+      const auto* repeat = layout.repeats.find(begin);
+      if (!repeat) {
         return event.ignore();
       }
-      cursor.derived("destination", found->second.start, SourceValueDisplay::Address,
-                     SemanticOperandRole::RepeatTarget);
-      event.discoverTarget(found->second.start);
-      return event.invoke<&Playback::endRepeat>({found->second.slot, found->second.plays, found->second.start});
+      cursor.derived("destination", repeat->bodyStart, SourceValueDisplay::Address, SemanticOperandRole::RepeatTarget);
+      event.discoverTarget(repeat->bodyStart);
+      return event.invoke<&Playback::endRepeat>({repeat->slot, repeat->totalPlays, repeat->bodyStart});
     }
     case 0x9a: {
       auto event = cursor.command("Repeat Break", SequenceSemantic::RepeatBreak);
-      const auto found = layout.repeats.find(begin);
-      if (found == layout.repeats.end()) {
+      const auto* repeat = layout.repeats.find(begin);
+      if (!repeat) {
         return event.ignore();
       }
-      cursor.derived("destination", found->second.end, SourceValueDisplay::Address, SemanticOperandRole::JumpTarget);
-      event.discoverTarget(found->second.end);
-      return event.invoke<&Playback::repeatBreak>({found->second.slot, found->second.end});
+      cursor.derived("destination", repeat->afterEnd, SourceValueDisplay::Address, SemanticOperandRole::JumpTarget);
+      event.discoverTarget(repeat->afterEnd);
+      return event.invoke<&Playback::repeatBreak>({repeat->slot, repeat->afterEnd});
     }
     case 0xa0: {
       auto event = cursor.command("Tempo", SequenceSemantic::Tempo);

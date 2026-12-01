@@ -6,6 +6,7 @@
 
 #include "value/formats/SuzukiSnes/SuzukiSnes.h"
 
+#include "value/formats/RepeatPairs.h"
 #include "value/sequence/CommandSourceMap.h"
 #include "value/sequence/CompilerCursor.h"
 #include "value/sequence/SequenceMotion.h"
@@ -15,7 +16,6 @@
 #include <array>
 #include <cmath>
 #include <limits>
-#include <map>
 #include <optional>
 #include <vector>
 
@@ -162,15 +162,8 @@ struct TremoloLfo {
 
 }  // namespace math
 
-struct RepeatInfo {
-  u8 slot = 0;
-  u32 totalPlays = 0;
-  Address start;
-  Address end;
-};
-
 struct TrackLayout {
-  std::map<u32, RepeatInfo> repeats;
+  RepeatPairs repeats;
   std::optional<Address> loopPoint;
 };
 
@@ -262,13 +255,7 @@ struct TrackLayout {
 }
 
 [[nodiscard]] TrackLayout inspectTrack(ByteReader reader, Version version, u32 start) {
-  struct OpenRepeat {
-    u32 command = 0;
-    RepeatInfo info;
-    std::vector<u32> breaks;
-  };
   TrackLayout layout;
-  std::vector<OpenRepeat> stack;
   u32 offset = start;
   for (u32 commands = 0; commands < 32768 && reader.has(offset, 1); ++commands) {
     const u8 opcode = reader.u8At(offset);
@@ -277,25 +264,13 @@ struct TrackLayout {
       break;
     }
     const u32 next = offset + size;
-    if (repeatStart(version, opcode) && stack.size() < 4) {
+    if (repeatStart(version, opcode) && layout.repeats.depth() < 4) {
       const u8 count = reader.u8At(offset + 1);
-      stack.push_back(OpenRepeat{
-          .command = offset,
-          .info = RepeatInfo{.slot = static_cast<u8>(stack.size()),
-                             .totalPlays = count == 0 ? 256u : count,
-                             .start = Address{next}},
-      });
-    } else if (opcode == 0xd6 && !stack.empty()) {
-      stack.back().breaks.push_back(offset);
-    } else if (opcode == 0xd5 && !stack.empty()) {
-      OpenRepeat open = std::move(stack.back());
-      stack.pop_back();
-      open.info.end = Address{next};
-      layout.repeats.emplace(open.command, open.info);
-      layout.repeats.emplace(offset, open.info);
-      for (const u32 breakAddress : open.breaks) {
-        layout.repeats.emplace(breakAddress, open.info);
-      }
+      layout.repeats.begin(offset, Address{next}, count == 0 ? 256u : count, static_cast<u8>(layout.repeats.depth()));
+    } else if (opcode == 0xd6) {
+      layout.repeats.addBreak(offset);
+    } else if (opcode == 0xd5) {
+      layout.repeats.end(offset, Address{next});
     } else if (opcode == 0xd7) {
       layout.loopPoint = Address{next};
     }
@@ -706,33 +681,32 @@ using Cursor = CompilerCursor<Playback>;
       [[fallthrough]];
     case 0xd4: {
       auto event = cursor.command("Repeat Start", SequenceSemantic::Repeat);
-      const u8 count = cursor.u8("count");
-      const auto found = layout.repeats.find(begin);
-      if (found == layout.repeats.end()) {
+      cursor.u8("count");
+      const auto* repeat = layout.repeats.find(begin);
+      if (!repeat) {
         return event.ignore();
       }
-      cursor.derived("total_plays", count == 0 ? 256u : count);
-      return event.invoke<&Playback::beginRepeat>({found->second.slot});
+      cursor.derived("total_plays", repeat->totalPlays);
+      return event.invoke<&Playback::beginRepeat>({repeat->slot});
     }
     case 0xd5: {
       auto event = cursor.command("Repeat End", SequenceSemantic::Repeat);
-      const auto found = layout.repeats.find(begin);
-      if (found == layout.repeats.end()) {
+      const auto* repeat = layout.repeats.find(begin);
+      if (!repeat) {
         return event.ignore();
       }
-      cursor.derived("destination", found->second.start, SourceValueDisplay::Address,
-                     SemanticOperandRole::RepeatTarget);
-      event.discoverTarget(found->second.start);
-      return event.invoke<&Playback::endRepeat>({found->second.slot, found->second.totalPlays, found->second.start});
+      cursor.derived("destination", repeat->bodyStart, SourceValueDisplay::Address, SemanticOperandRole::RepeatTarget);
+      event.discoverTarget(repeat->bodyStart);
+      return event.invoke<&Playback::endRepeat>({repeat->slot, repeat->totalPlays, repeat->bodyStart});
     }
     case 0xd6: {
       auto event = cursor.command("Repeat Break", SequenceSemantic::RepeatBreak);
-      const auto found = layout.repeats.find(begin);
-      if (found == layout.repeats.end()) {
+      const auto* repeat = layout.repeats.find(begin);
+      if (!repeat) {
         return event.ignore();
       }
-      cursor.derived("destination", found->second.end, SourceValueDisplay::Address, SemanticOperandRole::JumpTarget);
-      return event.repeatBreak(found->second.slot, found->second.end);
+      cursor.derived("destination", repeat->afterEnd, SourceValueDisplay::Address, SemanticOperandRole::JumpTarget);
+      return event.repeatBreak(repeat->slot, repeat->afterEnd);
     }
     case 0xd7:
       return cursor.sourceOnly("Loop Point", "loop-point");

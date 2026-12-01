@@ -6,6 +6,7 @@
 
 #include "../PerformanceTestSupport.h"
 #include "../TestSupport.h"
+#include "ValueFormatTestSupport.h"
 
 #include "value/formats/PandoraBoxSnes/PandoraBoxSnes.h"
 #include "value/sequence/SequenceVm.h"
@@ -13,6 +14,7 @@
 #include "value/synth/SnesDsp.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <initializer_list>
 #include <stdexcept>
@@ -75,13 +77,14 @@ std::vector<u8> scannerFixture(Version version) {
   return bytes;
 }
 
-PerformanceSequence render(std::initializer_list<u8> track, Version version = Version::Standard) {
+PerformanceSequence render(std::initializer_list<u8> track, Version version = Version::Standard,
+                           SourceMapBuilder* sourceMap = nullptr) {
   std::vector<u8> bytes = scannerFixture(version);
   writeBytes(bytes, 0x3100, track);
   const ByteReader reader(SourceId{501}, bytes);
   const auto layout = findLayout(reader);
   expect(layout.has_value(), "fixture driver signatures should produce a layout");
-  SequenceParse parsed = decodeSequence(reader, *layout, AssetId{501});
+  SequenceParse parsed = decodeSequence(reader, *layout, AssetId{501}, sourceMap);
   return SequenceVm().render(parsed.program);
 }
 
@@ -214,7 +217,7 @@ void modulationEnvelopeReverbAndPanRemainPhysical() {
          "$E9 should stop the pitch accumulator without snapping its current DSP pitch back to center");
 }
 
-void slursAndNestedRepeatBreaksFollowDriverFlow() {
+void slursAndRepeatBreaksFollowDriverFlow() {
   const PerformanceSequence slur = render({0x11, 4, 0x12, 4, 0xf5});
   const auto notes = eventsOfType<NotePerformanceEvent>(slur.tracks.front());
   expect(slur.diagnostics.empty() && notes.size() == 2 && !notes.back()->restartsEnvelope &&
@@ -236,6 +239,28 @@ void slursAndNestedRepeatBreaksFollowDriverFlow() {
          "$FF repeats should be declared loops and stop after one pass by default");
 }
 
+void nestedBreaksTargetTheEndOfTheirOwnRepeat() {
+  SourceMapBuilder sourceMap;
+  const auto performance = render({
+      0xec, 2, 0xee,              // Outer start and first break
+      0xec, 2, 0x01, 4, 0xee,    // Inner start, note and break
+      0x02, 4, 0xed,             // Note and inner end
+      0xee, 0x03, 4, 0xed,       // Second outer break, note and outer end
+      0x04, 4, 0xf5,             // Note after both repeats
+  }, Version::Standard, &sourceMap);
+  const SourceMap map = sourceMap.finish();
+  const auto jumpsTo = [&](u32 from, u64 to) {
+    const auto& command = commandAnnotationAt(map, SourceId{501}, from);
+    return fieldEquals(fieldWithName(command, "destination"), to);
+  };
+  expect(jumpsTo(0x3102, 0x310f) && jumpsTo(0x3107, 0x310b) && jumpsTo(0x310b, 0x310f),
+         "each break should target the command immediately after its matching repeat end");
+  const auto notes = eventsOfType<NotePerformanceEvent>(performance.tracks.at(0));
+  expect(performance.diagnostics.empty() &&
+             std::ranges::equal(notes, std::array{36, 37, 36, 38, 39}, {}, &NotePerformanceEvent::key),
+         "the inner and outer breaks should each take effect on their own final pass");
+}
+
 }  // namespace
 
 void runPandoraBoxSnesModuleTests() {
@@ -243,5 +268,6 @@ void runPandoraBoxSnesModuleTests() {
   fineTuningMatchesDriverPitch();
   versionedVolumeAndDynamicAdsrMatchTheDrivers();
   modulationEnvelopeReverbAndPanRemainPhysical();
-  slursAndNestedRepeatBreaksFollowDriverFlow();
+  slursAndRepeatBreaksFollowDriverFlow();
+  nestedBreaksTargetTheEndOfTheirOwnRepeat();
 }

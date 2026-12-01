@@ -236,6 +236,7 @@ target_sources(vgmtransvalueformats
     ${PROJECT_SOURCE_DIR}/src/value/extractors/PsfExtractor.cpp
     ${PROJECT_SOURCE_DIR}/src/value/extractors/SnesRsnExtractor.cpp
     ${PROJECT_SOURCE_DIR}/src/value/extractors/SnesSpcExtractor.cpp
+    ${PROJECT_SOURCE_DIR}/src/value/formats/RepeatPairs.h
     ${PROJECT_SOURCE_DIR}/src/value/formats/ValueFormats.cpp
     ${PROJECT_SOURCE_DIR}/src/value/formats/SculptSoftSnes/SculptSoftSnesModule.cpp
     ${PROJECT_SOURCE_DIR}/src/value/formats/SculptSoftSnes/SculptSoftSnesLayout.cpp
