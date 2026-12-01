@@ -22,7 +22,7 @@ int main(int argc, char** argv) {
                        .exports =
                            vgmtrans::core::ExportRequest{
                                .kinds = {vgmtrans::core::ExportKind::Midi, vgmtrans::core::ExportKind::SoundFont2},
-                               .sequence = {.loopPolicy = vgmtrans::core::LoopPolicy::PlayOnce, .sequenceLoops = 0},
+                               .sequence = {.extraRepeats = 0},
                                .dynamicEnvelopes = vgmtrans::core::DynamicEnvelopePolicy::InstrumentVariants,
                            },
                        .outputDirectory = argc == 3 ? std::optional<std::filesystem::path>{argv[2]} : std::nullopt,

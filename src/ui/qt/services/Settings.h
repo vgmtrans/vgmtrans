@@ -40,11 +40,11 @@ public:
 
   struct ConversionSettings : SettingsGroup {
     using SettingsGroup::SettingsGroup;
-    static constexpr int kMaxSequenceLoops = 100;
+    static constexpr int kMaxExtraRepeats = 100;
     [[nodiscard]] BankSelectStyle bankSelectStyle() const;
     void setBankSelectStyle(BankSelectStyle style) const;
-    [[nodiscard]] int numSequenceLoops() const;
-    void setNumSequenceLoops(int loops) const;
+    [[nodiscard]] int extraRepeats() const;
+    void setExtraRepeats(int repeats) const;
     [[nodiscard]] bool skipChannel10() const;
     void setSkipChannel10(bool skip) const;
     [[nodiscard]] bool terminatePreviousVoice() const;

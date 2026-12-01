@@ -121,7 +121,7 @@ PerformanceSequence render(Version version, std::vector<u8> bytes) {
       .behavior = config.behavior,
       .tracks = {decodeSourceTrack(ByteReader(SourceId{181}, bytes), version, 0, 0, 0)},
   };
-  return SequenceVm(LoopPolicy::PlayOnce).render(program);
+  return SequenceVm().render(program);
 }
 
 void layoutsRecoverVersionedDriverState() {

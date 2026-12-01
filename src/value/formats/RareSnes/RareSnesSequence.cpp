@@ -1785,7 +1785,7 @@ SequenceParse decodeSequence(ByteReader reader, const Layout& layout, AssetId se
   SequenceProgram program = sequence.finish(makeCompiledRuntime<Playback, ProgramState>(std::move(runtime)));
 
   auto patches = analyzeCompiledProgram<ProgramState>(
-      program, &ProgramState::patches, diagnostics, SequenceVmOptions{.loopPolicy = LoopPolicy::PlayOnce});
+      program, &ProgramState::patches, diagnostics);
   return SequenceParse{
       .program = std::move(program),
       .patches = std::move(patches),

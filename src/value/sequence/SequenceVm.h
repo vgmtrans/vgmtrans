@@ -383,9 +383,8 @@ struct SequencePlayback : SequencePlayback<TrackStateType> {
 };
 
 struct SequenceVmOptions {
-  LoopPolicy loopPolicy = LoopPolicy::PlayOnce;
-  // Extra runtime loop repeats after the first pass through an infinite loop.
-  u32 sequenceLoops = 0;
+  LoopPolicy loopPolicy = LoopPolicy::RepeatCount;
+  u32 extraRepeats = 0;
 };
 
 // SequenceVm turns a parsed source-driver program into target-neutral performance events.

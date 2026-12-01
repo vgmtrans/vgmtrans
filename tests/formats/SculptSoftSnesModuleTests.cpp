@@ -87,7 +87,7 @@ std::vector<u8> fixture(Revision revision = Revision::Standard) {
 }
 
 PerformanceSequence render(const std::vector<u8>& data,
-                           SequenceVmOptions options = {.loopPolicy = LoopPolicy::PlayOnce}) {
+                           SequenceVmOptions options = {}) {
   const ByteReader reader(SourceId{70}, data);
   const auto layout = findLayout(reader);
   expect(layout.has_value(), "SculptSoftSnes fixture must recover relocated driver tables");
@@ -323,12 +323,12 @@ void nestedPhrasesReplaceInstrumentsAndRespectLoopPolicy() {
   data[0x4107] = 0;  // The outer phrase loops forever.
   expect(events<NotePerformanceEvent>(render(data).tracks.front()).size() == 3 &&
              events<NotePerformanceEvent>(
-                 render(data, {.loopPolicy = LoopPolicy::PlayOnce, .sequenceLoops = 2}).tracks.front())
+                 render(data, {.extraRepeats = 2}).tracks.front())
                      .size() == 9,
          "an infinite phrase must honor the caller's sequence-loop policy");
   bytes(data, 0x4100, {0xf2, 100, 0xf7, 0xc0, 3, 1, 0xf9});
   expect(events<NotePerformanceEvent>(
-             render(data, {.loopPolicy = LoopPolicy::PlayOnce, .sequenceLoops = 2}).tracks.front())
+             render(data, {.extraRepeats = 2}).tracks.front())
                  .size() == 3,
          "F9 track restarts must honor the same loop policy");
 }
@@ -468,7 +468,7 @@ void playbackOwnsTablesAndReportsMalformedCommands() {
     sequence = decodeSequence(reader, layout, readDriverData(reader, layout), AssetId{0});
     std::ranges::fill(data, 0xff);
   }
-  const auto performance = SequenceVm(LoopPolicy::PlayOnce).render(sequence);
+  const auto performance = SequenceVm().render(sequence);
   expect(performance.diagnostics.empty() && !events<NotePerformanceEvent>(performance.tracks.front()).empty(),
          "deferred playback must own its decoded tables and command operands");
   auto data = fixture();
@@ -478,7 +478,7 @@ void playbackOwnsTablesAndReportsMalformedCommands() {
   std::vector<Diagnostic> diagnostics;
   const auto invalid =
       decodeSequence(reader, layout, readDriverData(reader, layout), AssetId{0}, nullptr, &diagnostics);
-  const auto invalidPerformance = SequenceVm(LoopPolicy::PlayOnce).render(invalid);
+  const auto invalidPerformance = SequenceVm().render(invalid);
   expect(!diagnostics.empty() || !invalidPerformance.diagnostics.empty(),
          "undefined commands must produce a diagnostic");
 }
@@ -619,7 +619,7 @@ void earlyPatternsRetainStateAndUseBothInstruments() {
       decodeSequence(reader, layout, readDriverData(reader, layout), AssetId{0}, nullptr, nullptr, &programs);
   expect(programs == std::set<u8>({0, 1}), "both early patch selections must contribute to sound-bank discovery");
   std::ranges::fill(data, 0xff);
-  const auto performance = SequenceVm(LoopPolicy::PlayOnce).render(sequence);
+  const auto performance = SequenceVm().render(sequence);
   expect(performance.diagnostics.empty(), "early playback must own all decoded data after the source is overwritten");
   const auto& track = performance.tracks.front();
   const auto notes = events<NotePerformanceEvent>(track);
@@ -672,7 +672,7 @@ void earlyDivisorsAndLoopPolicy() {
   }
   data[0x4000] = 1;
   data[0x4106] = 2;
-  const auto looped = render(data, {.loopPolicy = LoopPolicy::PlayOnce, .sequenceLoops = 1});
+  const auto looped = render(data, {.extraRepeats = 1});
   const auto track = std::ranges::find(looped.tracks, 0u, &PerformanceTrack::sourceTrackNumber);
   const auto notes = events<NotePerformanceEvent>(*track);
   const auto balance = events<StereoBalancePerformanceEvent>(*track);

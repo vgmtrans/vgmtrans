@@ -295,7 +295,7 @@ bool selectIdInView(QAbstractItemView* view, u32 id, bool assetOnly, bool clearW
 }
 
 void applySequenceRenderSettings(vgmtrans::core::SequenceRenderOptions& options) {
-  options.sequenceLoops = static_cast<u32>(Settings::the()->conversion.numSequenceLoops());
+  options.extraRepeats = static_cast<u32>(Settings::the()->conversion.extraRepeats());
   options.midi.skipChannel10 = Settings::the()->conversion.skipChannel10();
   options.midi.terminatePreviousVoice = Settings::the()->conversion.terminatePreviousVoice();
   options.midi.bankSelectStyle = Settings::the()->conversion.bankSelectStyle() == BankSelectStyle::MMA

@@ -163,7 +163,7 @@ void hosaSequencePreservesAuditedGrammarAndMixer() {
   expect(variableNote != program.tracks[0].commands.end() && variableNote->range.size == 5,
          "duration index 31 and the driver's two-byte variable encoding should stay synchronized");
 
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   expect(performance.diagnostics.empty(), "audited HOSA sequence should render without diagnostics");
   const auto notes = eventsOfType<NotePerformanceEvent>(performance.tracks[0]);
   expect(notes.size() == 3 && notes[0]->key == 60 && notes[1]->key == 62 && notes[2]->durationTicks == 128 &&
@@ -236,7 +236,7 @@ void hosaUnterminatedFinalTrackStopsAtZeroPadding() {
   const SequenceProgram program = parseSequence(reader, AssetId{82}, *layout);
   expect(program.tracks.size() == 1 && program.tracks[0].commands.size() == 2,
          "zero padding should not produce phantom sequence commands");
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   const auto notes = eventsOfType<NotePerformanceEvent>(performance.tracks[0]);
   expect(performance.diagnostics.empty() && notes.size() == 2 && notes[0]->key == 60 && notes[1]->key == 0,
          "padding detection should not reject an isolated key-zero note");
@@ -258,7 +258,7 @@ void hosaTracksMayShareSequenceData() {
   const SequenceProgram program = parseSequence(reader, AssetId{83}, *layout);
   expect(program.tracks[0].commands.size() == 3 && program.tracks[1].commands.size() == 2,
          "both tracks should decode their complete shared suffix");
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   const auto notes = eventsOfType<NotePerformanceEvent>(performance.tracks[0]);
   expect(notes.size() == 2 && notes[0]->key == 0 && notes[0]->linearVelocity == 0.0 &&
              notes[0]->durationTicks == 0xff,
@@ -286,7 +286,7 @@ void hosaSequenceLoopRestoresEveryTrack() {
   expect(layout.has_value(), "synchronized HOSA loop fixture should have a valid layout");
   const SequenceProgram program = parseSequence(reader, AssetId{84}, *layout);
   const PerformanceSequence performance =
-      SequenceVm(SequenceVmOptions{.loopPolicy = LoopPolicy::PlayOnce, .sequenceLoops = 1}).render(program);
+      SequenceVm({.extraRepeats = 1}).render(program);
   expect(performance.diagnostics.empty(), "synchronized HOSA loop should render without diagnostics");
 
   const auto loopNotes = eventsOfType<NotePerformanceEvent>(performance.tracks[1]);
@@ -339,7 +339,7 @@ void hosaTempoChangesPreserveSourceClockedModulation() {
     const ByteReader reader(SourceId{85}, bytes);
     const auto layout = readSequenceLayout(reader, 0);
     expect(layout.has_value(), "two-track HOSA timing fixture must parse");
-    const auto performance = SequenceVm(LoopPolicy::PlayOnce).render(parseSequence(reader, AssetId{85}, *layout));
+    const auto performance = SequenceVm().render(parseSequence(reader, AssetId{85}, *layout));
     const auto midi = renderTestMidi(performance, {}, ModulationConversionPolicy::SequenceEventSimulation);
     std::vector<std::tuple<u64, MidiChannelMessageKind, u8, s32>> values;
     for (const auto& event : midi.tracks[0].events) {

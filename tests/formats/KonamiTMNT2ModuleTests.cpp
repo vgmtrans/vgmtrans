@@ -136,7 +136,7 @@ void konamiTmnt2ContextualFlowAndDynamicYmReleaseRender() {
              return_->flow.defaultTransition.kind == CommandTransitionKind::Return,
          "FA and FC must retain their context-sensitive loop/call widths");
 
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   const auto renderedNotes = notes(performance);
   expect(performance.diagnostics.empty() && renderedNotes.size() == 3,
          "TMNT2 contextual flow should terminate after two loop plays and a returned note");
@@ -183,7 +183,7 @@ void konamiTmnt2SteppedModulationRunsAndRestoresOverTime() {
             0xff,
         });
   const auto performance =
-      SequenceVm(LoopPolicy::PlayOnce).render(decode(std::move(bytes), Version::Tmnt2, TrackChip::Ym2151));
+      SequenceVm().render(decode(std::move(bytes), Version::Tmnt2, TrackChip::Ym2151));
   const auto renderedNotes = notes(performance);
   expect(renderedNotes.size() == 1 && renderedNotes.front()->header.tick == 4,
          "EE should block sequence execution for its full 8-bit step count");
@@ -229,7 +229,7 @@ void konamiTmnt2NativeLfoUsesHardwareRateAndChannelRamp() {
             0xff,  // 24-tick note
         });
   const auto performance =
-      SequenceVm(LoopPolicy::PlayOnce).render(decode(std::move(bytes), Version::BellsWhistles, TrackChip::Ym2151));
+      SequenceVm().render(decode(std::move(bytes), Version::BellsWhistles, TrackChip::Ym2151));
   const auto renderedNotes = notes(performance);
   expect(renderedNotes.size() == 1 && !renderedNotes.front()->restartsVibratoLfoPhase.value_or(true) &&
              !renderedNotes.front()->restartsTremoloLfoPhase.value_or(true),
@@ -278,7 +278,7 @@ void konamiTmnt2NativeLfoUsesHardwareRateAndChannelRamp() {
             0xff,
         });
   const auto sunsetPerformance =
-      SequenceVm(LoopPolicy::PlayOnce).render(decode(std::move(sunset), Version::SunsetRiders, TrackChip::Ym2151));
+      SequenceVm().render(decode(std::move(sunset), Version::SunsetRiders, TrackChip::Ym2151));
   expect(std::ranges::any_of(sunsetPerformance.tracks.front().events,
                              [](const PerformanceEvent& event) {
                                const auto* modulation = std::get_if<ModulationPerformanceEvent>(&event);
@@ -381,7 +381,7 @@ void konamiTmnt2DialectWidthsMatchTheMusicParsers() {
              commandAt(sunsetProgram, 0x8e)->range.size == 1 && commandAt(sunsetProgram, 0x8f)->range.size == 2 &&
              commandAt(sunsetProgram, 0x91)->range.size == 3,
          "Sunset Riders DC/E5/E6/E9/EF widths should match the normal music jump table");
-  expect(SequenceVm(LoopPolicy::PlayOnce).render(sunsetProgram).diagnostics.empty(),
+  expect(SequenceVm().render(sunsetProgram).diagnostics.empty(),
          "Sunset Riders' audited modulation and tempo commands should render");
 
   std::vector<u8> bells(0xa0);
@@ -436,7 +436,7 @@ void konamiTmnt2SampleReleaseTremoloAndAdpcmAreDistinct() {
             0xff,
         });
   const auto program = decode(std::move(bytes), Version::Tmnt2, TrackChip::K053260, {SampleInstrument{.volume = 0x7f}});
-  const auto performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const auto performance = SequenceVm().render(program);
   expect(performance.diagnostics.empty() &&
              std::ranges::any_of(performance.tracks[0].events,
                                  [](const PerformanceEvent& event) {

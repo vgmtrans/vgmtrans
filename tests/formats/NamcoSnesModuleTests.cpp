@@ -127,7 +127,7 @@ Layout manualLayout(const DriverFixture& fixture) {
 PerformanceSequence render(const DriverFixture& fixture) {
   const ByteReader reader(SourceId{221}, fixture.data());
   SequenceParse parsed = decodeSequence(RetainedSource::copyOf(reader), manualLayout(fixture), AssetId{221});
-  return SequenceVm(LoopPolicy::PlayOnce).render(parsed.program);
+  return SequenceVm().render(parsed.program);
 }
 
 void layoutsCoverAllAuditedDriverRelocations() {

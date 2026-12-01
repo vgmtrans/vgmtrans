@@ -66,7 +66,7 @@ PerformanceSequence render(std::vector<u8> bytes, Layout layout = runtimeLayout(
       .tracks = {decodeSourceTrack(reader, layout, 0, 0)},
   };
   bytes = std::vector<u8>{};  // Playback must be independent of the borrowed decode buffer.
-  return SequenceVm(LoopPolicy::PlayOnce).render(program);
+  return SequenceVm().render(program);
 }
 
 std::vector<u8> scannerFixture() {

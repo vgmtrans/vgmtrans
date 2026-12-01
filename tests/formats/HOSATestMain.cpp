@@ -19,7 +19,7 @@ int main(int argc, char** argv) {
       if (argc == 2) {
         corpus.exports = vgmtrans::core::ExportRequest{
             .kinds = {vgmtrans::core::ExportKind::Midi, vgmtrans::core::ExportKind::SoundFont2},
-            .sequence = {.loopPolicy = vgmtrans::core::LoopPolicy::PlayOnce},
+            .sequence = {.extraRepeats = 1},
             .dynamicEnvelopes = vgmtrans::core::DynamicEnvelopePolicy::InstrumentVariants,
         };
       }

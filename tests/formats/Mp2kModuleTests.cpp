@@ -257,8 +257,8 @@ void mp2kModuleBuildsAuditedSequenceAndSynth() {
          "generated square samples should retain band-limited DC-balanced levels between strict loop guards");
 
   const CollectionPlayback playback =
-      session.preparePlayback(collection.id, PlaybackRequest{.sequence = {.sequenceLoops = 0}});
-  const auto performance = renderTestCollection(snapshot, collection.id, {.sequenceLoops = 0});
+      session.preparePlayback(collection.id, PlaybackRequest{.sequence = {.extraRepeats = 0}});
+  const auto performance = renderTestCollection(snapshot, collection.id, {.extraRepeats = 0});
   expect(playback.playable() && performance.tracks.size() == 1,
          "MP2k collection should prepare source-free playback");
   const auto& track = performance.tracks.front();
@@ -738,7 +738,7 @@ void validateMp2kCorpus(const std::filesystem::path& path) {
                                               std::to_string(layoutCount) + " layout(s): " + path.string() +
                                               diagnosticText);
   const CollectionPlayback playback =
-      session.preparePlayback(snapshot.collections().front().id, PlaybackRequest{.sequence = {.sequenceLoops = 0}});
+      session.preparePlayback(snapshot.collections().front().id, PlaybackRequest{.sequence = {.extraRepeats = 0}});
   expect(playback.playable(), "MP2k corpus file's first collection was not playable: " + path.string());
 }
 
@@ -752,7 +752,7 @@ void exportMp2kCorpusSong(const std::filesystem::path& path, size_t song, const 
   expect(song < snapshot.collections().size(), "MP2k export song index is outside the discovered collection list");
   const Collection& collection = snapshot.collections()[song];
   const CollectionPlayback playback =
-      session.preparePlayback(collection.id, PlaybackRequest{.sequence = {.sequenceLoops = 0}});
+      session.preparePlayback(collection.id, PlaybackRequest{.sequence = {.extraRepeats = 0}});
   expect(playback.playable(), "MP2k corpus song was not playable: " + collection.name);
   std::filesystem::create_directories(directory);
   const auto write = [&](std::string_view extension, std::span<const u8> bytes) {

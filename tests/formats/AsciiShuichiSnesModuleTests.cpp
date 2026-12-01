@@ -87,7 +87,7 @@ PerformanceSequence render(const DriverFixture& fixture) {
   const auto layout = findLayout(reader);
   expect(layout.has_value(), "fixture driver signatures should produce a layout");
   SequenceParse parsed = decodeSequence(reader, *layout, AssetId{401});
-  return SequenceVm(LoopPolicy::PlayOnce).render(parsed.program);
+  return SequenceVm().render(parsed.program);
 }
 
 void layoutsRecognizeBothAuditedDrivers() {

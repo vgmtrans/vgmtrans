@@ -287,11 +287,11 @@ PerformanceSequence renderKonamiSnesTrack(std::span<const u8> commandBytes) {
       .behavior = config.behavior,
       .tracks = {track},
   };
-  return SequenceVm(LoopPolicy::PlayOnce).render(program);
+  return SequenceVm().render(program);
 }
 
 PerformanceSequence renderKonamiSnesProgram(KonamiSnesVersion version, const std::vector<std::vector<u8>>& tracks,
-                                            u32 sequenceLoops = 0, bool indexedEchoFilter = false) {
+                                            u32 extraRepeats = 0, bool indexedEchoFilter = false) {
   const auto& config = konamiSnesSequenceConfig(version);
   std::vector<TrackProgram> programTracks;
   programTracks.reserve(tracks.size());
@@ -305,8 +305,7 @@ PerformanceSequence renderKonamiSnesProgram(KonamiSnesVersion version, const std
       .behavior = config.behavior,
       .tracks = std::move(programTracks),
   };
-  return SequenceVm(SequenceVmOptions{.loopPolicy = LoopPolicy::PlayOnce, .sequenceLoops = sequenceLoops})
-      .render(program);
+  return SequenceVm({.extraRepeats = extraRepeats}).render(program);
 }
 
 PerformanceSequence renderKonamiSnesAramSequence(const std::vector<u8>& bytes, const KonamiSnesLayout& layout,
@@ -314,7 +313,7 @@ PerformanceSequence renderKonamiSnesAramSequence(const std::vector<u8>& bytes, c
   const ByteReader reader(SourceId{asset.value}, bytes);
   const SequenceProgram program =
       decodeKonamiSnesSequence(reader, layout, asset, parseKonamiSnesInstrumentInfos(reader, layout));
-  return SequenceVm(LoopPolicy::PlayOnce).render(program);
+  return SequenceVm().render(program);
 }
 
 }  // namespace
@@ -410,7 +409,7 @@ void konamiSnesModuleDiscoversSequenceInstrumentsAndSamples() {
   }
 
   expect(sequence->program.runtime.valid(), "scanned KonamiSnes sequence should retain its runtime");
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(sequence->program);
+  const PerformanceSequence performance = SequenceVm().render(sequence->program);
   expect(performance.diagnostics.empty(), "KonamiSnes performance render should not report diagnostics");
   expect(performance.tracks.size() == 1 && performance.tracks[0].endTick == 6,
          "KonamiSnes note duration should use the decoded duration rate");
@@ -1018,7 +1017,7 @@ void konamiSnesDynamicAdsrMatchesEachDriverFamily() {
     const ByteReader reader(SourceId{33}, bytes);
     const SequenceProgram program =
         decodeKonamiSnesSequence(reader, layout, AssetId{33}, parseKonamiSnesInstrumentInfos(reader, layout));
-    return SequenceVm(LoopPolicy::PlayOnce).render(program);
+    return SequenceVm().render(program);
   };
 
   const auto v6 = envelopesFor(renderV6Instrument(0x8f));

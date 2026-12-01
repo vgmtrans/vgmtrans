@@ -312,7 +312,7 @@ void declaredLoopsUseTheExportLoopPolicy() {
   fixture.write(0x6000, {0x7b,0,0x72,64,0,0x74,0x30,0xc0,1,2,0x75,0});
   const auto parsed = fixture.parse();
   const auto once = SequenceVm().render(parsed.program);
-  const auto twice = SequenceVm(SequenceVmOptions{.sequenceLoops = 1}).render(parsed.program);
+  const auto twice = SequenceVm({.extraRepeats = 1}).render(parsed.program);
   expect(once.diagnostics.empty() && twice.diagnostics.empty() && once.tracks[0].endTick == 2 &&
              twice.tracks[0].endTick == 4,
          "infinite driver repeats must honor the shared VM's additional-loop setting");
@@ -378,7 +378,7 @@ int main(int argc, char** argv) {
       return vgmtrans::tests::scanValueFormatArchive(argv[1], {
           .format = "WinkysoftSnes",
           .exports = ExportRequest{.kinds = {ExportKind::Midi, ExportKind::SoundFont2, ExportKind::Dls},
-                                    .sequence = {.loopPolicy = LoopPolicy::PlayOnce, .sequenceLoops = 0}},
+                                    .sequence = {.extraRepeats = 0}},
           .outputDirectory = argc > 2 ? std::optional<std::filesystem::path>{argv[2]} : std::nullopt,
           .requireSoundBank = true});
     }

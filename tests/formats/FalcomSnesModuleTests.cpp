@@ -75,7 +75,7 @@ PerformanceSequence render(std::initializer_list<u8> commands) {
   const auto layout = findLayout(reader);
   expect(layout.has_value(), "FalcomSnes test driver should match its audited signatures");
   SequenceParse parsed = decodeSequence(reader, *layout, AssetId{240});
-  return SequenceVm(LoopPolicy::PlayOnce).render(parsed.program);
+  return SequenceVm().render(parsed.program);
 }
 
 void layoutAndScannerBuildTheCompleteYsVCollection() {

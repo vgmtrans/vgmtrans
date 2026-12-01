@@ -122,7 +122,7 @@ void sequenceUsesAuditedMixerPitchReverbAndDelaySemantics() {
   const auto layouts = readSequenceLayouts(reader);
   expect(layouts.size() == 1, "audited Tamsoft SFX fixture should parse");
   const PerformanceSequence performance =
-      SequenceVm(LoopPolicy::PlayOnce).render(parseSequence(reader, AssetId{304}, layouts.front()));
+      SequenceVm().render(parseSequence(reader, AssetId{304}, layouts.front()));
   expect(performance.diagnostics.empty() && performance.tracks.size() == 1,
          "audited Tamsoft fixture should render one clean driver voice");
   const auto levels = eventsOfType<LevelPerformanceEvent>(performance.tracks.front());
@@ -145,7 +145,7 @@ void sequenceUsesAuditedMixerPitchReverbAndDelaySemantics() {
   const ByteReader zeroReader(SourceId{305}, zeroWait);
   const auto zeroLayout = readSequenceLayouts(zeroReader);
   const auto zeroPerformance =
-      SequenceVm(LoopPolicy::PlayOnce).render(parseSequence(zeroReader, AssetId{305}, zeroLayout.front()));
+      SequenceVm().render(parseSequence(zeroReader, AssetId{305}, zeroLayout.front()));
   expect(eventsOfType<NotePerformanceEvent>(zeroPerformance.tracks.front()).front()->header.tick == 65'536,
          "a zero delta should reproduce the signed 16-bit counter's 65,536-tick wrap");
 }
@@ -162,7 +162,7 @@ void externalChannelBecomesAnInheritedDelayedTrack() {
   const auto layouts = readSequenceLayouts(reader);
   const SequenceProgram program = parseSequence(reader, AssetId{306}, layouts.front());
   expect(program.tracks.size() == 2, "a forward F9 should materialize one cloned driver voice");
-  const auto performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const auto performance = SequenceVm().render(program);
   expect(performance.tracks.size() == 2 &&
              eventsOfType<NotePerformanceEvent>(performance.tracks[1]).front()->header.tick == 3,
          "the cloned voice should begin at the spawn tick and execute its relative target");

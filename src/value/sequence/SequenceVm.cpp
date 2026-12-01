@@ -126,7 +126,7 @@ public:
       if (const auto [previous, inserted] = visited_.try_emplace(
               PlaylistVisitState{.commandIndex = *current_, .repeatRemaining = repeatRemaining_}, tick);
           !inserted) {
-        if (options_.loopPolicy == LoopPolicy::PlayOnce && loopRepeats_ < options_.sequenceLoops) {
+        if (options_.loopPolicy == LoopPolicy::RepeatCount && loopRepeats_ < options_.extraRepeats) {
           ++loopRepeats_;
           auto loopVisit = visited_.extract(previous);
           visited_.clear();
@@ -135,7 +135,7 @@ public:
         } else {
           return PlaylistAdvance{
               .preservedLoopStart =
-                  options_.loopPolicy == LoopPolicy::Preserve ? std::optional<u64>{previous->second} : std::nullopt,
+                  options_.loopPolicy == LoopPolicy::PreserveMarkers ? std::optional<u64>{previous->second} : std::nullopt,
           };
         }
       }
@@ -579,7 +579,7 @@ private:
                   std::optional<VisitState> recordAfterClear = std::nullopt) {
     // Once a loop is identified, all loop sources use the same export policy:
     // preserve markers, replay for the requested loop count, or stop the track.
-    if (options_.loopPolicy == LoopPolicy::Preserve) {
+    if (options_.loopPolicy == LoopPolicy::PreserveMarkers) {
       for (auto& channel : channels_) {
         outputAt(channel, startTick, CommandId{replayIndex}).marker("Loop Start");
         outputAt(channel, tick_, endCommand).marker("Loop End");
@@ -588,8 +588,8 @@ private:
       return;
     }
 
-    if (options_.loopPolicy == LoopPolicy::PlayOnce) {
-      if (loopRepeats_ < options_.sequenceLoops) {
+    if (options_.loopPolicy == LoopPolicy::RepeatCount) {
+      if (loopRepeats_ < options_.extraRepeats) {
         ++loopRepeats_;
       } else if (!loopStopTick_) {
         // Keep shorter stream loops running while the scheduler discovers the
@@ -980,7 +980,7 @@ PerformanceSequence SequenceVm::renderImpl(const SequenceProgram& program, const
       if (signal == SequenceCoordinatorSignal::SynchronizedLoopEnd && !playlist) {
         const u64 boundary = executors[selected].tick();
         if (!synchronizedLoopSnapshot.empty()) {
-          if (options.loopPolicy == LoopPolicy::PlayOnce && synchronizedLoopRepeats < options.sequenceLoops) {
+          if (options.loopPolicy == LoopPolicy::RepeatCount && synchronizedLoopRepeats < options.extraRepeats) {
             ++synchronizedLoopRepeats;
             for (size_t i = 0; i < executors.size(); ++i) {
               executors[i].restoreSynchronizedLoop(synchronizedLoopSnapshot[i], boundary);
@@ -988,7 +988,7 @@ PerformanceSequence SequenceVm::renderImpl(const SequenceProgram& program, const
             continue;
           }
 
-          if (options.loopPolicy == LoopPolicy::Preserve) {
+          if (options.loopPolicy == LoopPolicy::PreserveMarkers) {
             for (auto& executor : executors) {
               executor.preserveLoop(synchronizedLoopStartTick, boundary);
             }
@@ -1028,7 +1028,7 @@ PerformanceSequence SequenceVm::renderImpl(const SequenceProgram& program, const
       const bool hasLoopBoundary =
           std::ranges::any_of(executors, [](const auto& executor) { return executor.loopStopTick().has_value(); });
       if ((!playlist || program.sectionPlaylist->waitForAllTracks) &&
-          options.loopPolicy == LoopPolicy::PlayOnce && hasLoopBoundary &&
+          options.loopPolicy == LoopPolicy::RepeatCount && hasLoopBoundary &&
           std::ranges::all_of(executors,
                               [](const auto& executor) { return !executor.active() || executor.loopStopTick(); })) {
         sequenceEndTick = 0;

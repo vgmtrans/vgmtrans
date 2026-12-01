@@ -86,7 +86,7 @@ PerformanceSequence render(const std::vector<u8>& commands, Version version = Ve
   program.runtime = sequenceRuntime(RetainedSource::copyOf(reader), layout);
   program.tracks.push_back(decodeSourceTrack(reader, layout, 0, start));
   bytes = std::vector<u8>{};
-  return SequenceVm(LoopPolicy::PlayOnce).render(program);
+  return SequenceVm().render(program);
 }
 
 // Synthetic ARAM made from the scanner's minimal instruction shapes. It is not

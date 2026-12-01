@@ -140,7 +140,7 @@ void timingAndOrderIdentityArePreserved() {
   expect(source.range.offset == 0x2201, "delayed key-on must retain the note command's source association");
   expect(notes[1]->header.tick == 18 && notes[2]->header.tick == 34,
          "the next order must be primed at each 16-tick barrier");
-  const auto repeated = SequenceVm({.sequenceLoops = 1}).render(f.program());
+  const auto repeated = SequenceVm({.extraRepeats = 1}).render(f.program());
   expect(eventsOfType<NotePerformanceEvent>(repeated.tracks.front()).size() == 6,
          "Ocean order loops must honor the common VM repeat policy");
 }

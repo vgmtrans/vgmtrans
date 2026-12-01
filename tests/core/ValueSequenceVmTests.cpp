@@ -56,7 +56,7 @@ void sequenceVmExecutesSourceCommandsAndStopsAtPlayOnceLoop() {
   expect(renderedTrack.id == TrackId{0} && renderedTrack.sourceTrackNumber == 7,
          "performance track should use positional identity while preserving its source track number");
   expect(renderedTrack.endTick == 12,
-         "default play-once loop policy should stop at the first repeated command; end tick was " +
+         "the VM should stop by default at the first repeated command; end tick was " +
              std::to_string(renderedTrack.endTick));
   expect(renderedTrack.events.size() == 2, "VM should emit program and note events before the loop repeats");
 
@@ -224,11 +224,7 @@ void sequenceVmReplaysInfiniteLoopsWhenRequested() {
       .tracks = {track},
   };
 
-  const PerformanceSequence performance = SequenceVm(SequenceVmOptions{
-                                                         .loopPolicy = LoopPolicy::PlayOnce,
-                                                         .sequenceLoops = 2,
-                                                     })
-                                              .render(program);
+  const PerformanceSequence performance = SequenceVm({.extraRepeats = 2}).render(program);
   expect(performance.diagnostics.empty(), "configured loop-count fixture should not report diagnostics");
   expect(performance.tracks[0].endTick == 36, "two requested loop repeats should produce three playthroughs");
   for (u64 tick : {0ULL, 12ULL, 24ULL}) {
@@ -263,11 +259,7 @@ void sequenceVmStopsDeclaredLoopBeforeTargetReplay() {
   expect(playOnce.tracks[0].events.size() == 2,
          "declared-loop should not replay target setup events when no loops are requested");
 
-  const PerformanceSequence oneLoop = SequenceVm(SequenceVmOptions{
-                                                     .loopPolicy = LoopPolicy::PlayOnce,
-                                                     .sequenceLoops = 1,
-                                                 })
-                                          .render(program);
+  const PerformanceSequence oneLoop = SequenceVm({.extraRepeats = 1}).render(program);
   expect(oneLoop.tracks[0].endTick == 24, "declared-loop should honor one requested loop repeat");
   expect(countProbeNotesAt(oneLoop.tracks[0], 0) == 1 && countProbeNotesAt(oneLoop.tracks[0], 12) == 1,
          "declared-loop should replay the target only while loop budget remains");
@@ -291,7 +283,7 @@ void sequenceVmPreservesLoopsWithCommandDelays() {
         .behavior = config.behavior,
         .tracks = {track},
     };
-    const auto preserved = SequenceVm(LoopPolicy::Preserve).render(program);
+    const auto preserved = SequenceVm(LoopPolicy::PreserveMarkers).render(program);
     expect(preserved.diagnostics.empty(), "preserved loop with command delays should not report diagnostics");
     for (const auto& channel : preserved.tracks) {
       const auto* start = probeMarkerAt(channel, "Loop Start", 0);
@@ -300,7 +292,7 @@ void sequenceVmPreservesLoopsWithCommandDelays() {
                  end->header.sourceCommand.id == loopCommand,
              "every channel should preserve the whole loop, including delays before its first and last commands");
     }
-    const auto repeated = SequenceVm({.loopPolicy = LoopPolicy::PlayOnce, .sequenceLoops = 1}).render(program);
+    const auto repeated = SequenceVm({.extraRepeats = 1}).render(program);
     expect(repeated.diagnostics.empty() && repeated.tracks[0].endTick == 40 && repeated.tracks[1].endTick == 40 &&
                countProbeNotesAt(repeated.tracks[1], 3) == 1 && countProbeNotesAt(repeated.tracks[1], 23) == 1,
            "repeating a shared stream should consume each command delay once per pass");
@@ -390,7 +382,7 @@ void sequenceVmPreservesLoopCandidateAsPerformanceMarkers() {
       .tracks = {track},
   };
 
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::Preserve).render(program);
+  const PerformanceSequence performance = SequenceVm(LoopPolicy::PreserveMarkers).render(program);
   expect(performance.diagnostics.empty(), "preserved loop-candidate fixture should not report diagnostics");
   expect(performance.tracks[0].endTick == 12, "preserved loop-candidate should stop after the first pass");
 
@@ -423,7 +415,7 @@ void sequenceVmPreservesLoopsAsPerformanceMarkers() {
       .tracks = {track},
   };
 
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::Preserve).render(program);
+  const PerformanceSequence performance = SequenceVm(LoopPolicy::PreserveMarkers).render(program);
   expect(performance.diagnostics.empty(), "preserve-loop VM fixture should not report diagnostics");
   expect(performance.tracks.size() == 1, "preserve-loop VM fixture should render one track");
   const PerformanceTrack& renderedTrack = performance.tracks[0];
@@ -489,7 +481,7 @@ void sequenceVmUsesProgramCommandLimit() {
       .tracks = {track},
   };
 
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::Preserve).render(program);
+  const PerformanceSequence performance = SequenceVm(LoopPolicy::PreserveMarkers).render(program);
   expect(performance.diagnostics.size() == 1 &&
              performance.diagnostics[0].message ==
                  "Sequence VM command limit reached: track=0, address=$0005, tick=12, executed=2, limit=2",
@@ -1054,7 +1046,7 @@ void sequenceVmPreservesLoopMarkersForInteriorJumpTarget() {
       .tracks = {track},
   };
 
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::Preserve).render(program);
+  const PerformanceSequence performance = SequenceVm(LoopPolicy::PreserveMarkers).render(program);
   expect(performance.diagnostics.empty(), "interior loop target fixture should not report diagnostics");
   expect(performance.tracks[0].endTick == 24, "interior loop target should stop at the repeated command");
   const MarkerPerformanceEvent* loopStart = probeMarkerAt(performance.tracks[0], "Loop Start", 12);
@@ -1177,7 +1169,7 @@ void sequenceVmPreservesExplicitJumpToContinuation() {
       .behavior = config.behavior,
       .tracks = {track},
   };
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::Preserve).render(program);
+  const PerformanceSequence performance = SequenceVm(LoopPolicy::PreserveMarkers).render(program);
   const auto notes = std::ranges::count_if(performance.tracks[0].events, [](const PerformanceEvent& event) {
     return std::holds_alternative<NotePerformanceEvent>(event);
   });
@@ -1376,11 +1368,7 @@ void sequenceVmCoordinatesSemanticLoopsAtSequenceScope() {
            "semantic loop cutoff should clip notes that cross the common boundary");
   }
 
-  const PerformanceSequence oneRepeat = SequenceVm(SequenceVmOptions{
-                                                       .loopPolicy = LoopPolicy::PlayOnce,
-                                                       .sequenceLoops = 1,
-                                                   })
-                                            .render(program);
+  const PerformanceSequence oneRepeat = SequenceVm({.extraRepeats = 1}).render(program);
   expect(oneRepeat.tracks[0].endTick == 12 && oneRepeat.tracks[1].endTick == 12,
          "one requested semantic loop should extend the longest sequence boundary once");
   expect(countProbeNotesAt(oneRepeat.tracks[0], 8) == 1 && countProbeNotesAt(oneRepeat.tracks[1], 8) == 1,
@@ -1530,7 +1518,7 @@ void sequenceVmExecutesFiniteAndInfiniteSectionPlaylistRepeats() {
          "an infinite playlist repeat should stop at its first loop boundary by default");
 
   const PerformanceSequence oneRepeat =
-      SequenceVm(SequenceVmOptions{.loopPolicy = LoopPolicy::PlayOnce, .sequenceLoops = 1}).render(makeProgram(true));
+      SequenceVm({.extraRepeats = 1}).render(makeProgram(true));
   expect(oneRepeat.tracks[0].endTick == 8 && oneRepeat.tracks[0].events.size() == 2,
          "a requested playlist loop should replay every section once more");
 
@@ -1540,7 +1528,7 @@ void sequenceVmExecutesFiniteAndInfiniteSectionPlaylistRepeats() {
       PlaylistCommand{.address = Address{998}, .fallthrough = Address{1004},
                       .kind = PlaylistCommandKind::Repeat, .target = Address{1000}, .additionalPlays = 2});
   const auto nestedRepeat =
-      SequenceVm(SequenceVmOptions{.loopPolicy = LoopPolicy::PlayOnce, .sequenceLoops = 2}).render(nested);
+      SequenceVm({.extraRepeats = 2}).render(nested);
   expect(nestedRepeat.diagnostics.empty() && nestedRepeat.tracks[0].endTick == 12 &&
              nestedRepeat.tracks[0].events.size() == 3,
          "an inner infinite playlist loop should replay while its outer finite counter remains active");
@@ -1763,7 +1751,7 @@ void synchronizedLoopRestoresTheRemainingStreamStartDelay() {
   appendTestCommand(program.tracks[1], Address{100}, 0, {}, {}, CommandFlow::end(Address{101}));
 
   // The loop spans [1, 5). Its checkpoint has two ticks left until the child enters.
-  const auto rendered = SequenceVm(SequenceVmOptions{.sequenceLoops = 1}).render(program);
+  const auto rendered = SequenceVm({.extraRepeats = 1}).render(program);
   const auto entries = eventsOfType<NotePerformanceEvent>(rendered.tracks[1]);
   expect(rendered.diagnostics.empty() && entries.size() == 2 &&
              entries[0]->header.tick == 3 && entries[0]->key == 60 &&

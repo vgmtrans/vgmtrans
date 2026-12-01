@@ -99,7 +99,7 @@ SequenceParse parse(const DriverFixture& fixture) {
 
 PerformanceSequence render(const DriverFixture& fixture) {
   SequenceParse parsed = parse(fixture);
-  return SequenceVm(LoopPolicy::PlayOnce).render(parsed.program);
+  return SequenceVm().render(parsed.program);
 }
 
 void layoutAndModuleBuildASequenceAndSynth() {
@@ -136,7 +136,7 @@ void dynamicDriverFeaturesRenderAtTheirTrueTiming() {
                     0x01, 0xf3, 0x10, 0x10, 0x08, 0xfe, 0x12, 0x08, 0xef, 0xb0, 0x02,
                     0x10, 0x08, 0xff});
   SequenceParse parsed = parse(fixture);
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(parsed.program);
+  const PerformanceSequence performance = SequenceVm().render(parsed.program);
   const PerformanceTrack& track = performance.tracks.front();
   const auto notes = eventsOfType<NotePerformanceEvent>(track);
   const auto envelopes = eventsOfType<EnvelopePerformanceEvent>(track);

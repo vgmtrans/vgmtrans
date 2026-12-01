@@ -481,7 +481,7 @@ void capcomSnesModuleDiscoversSequenceInstrumentsAndSamples() {
   expect(samplePayload != nullptr && samplePayload->range.offset == 0x6000 && samplePayload->range.size == 9,
          "CapcomSnes scan should annotate BRR sample payloads");
 
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(sequence->program);
+  const PerformanceSequence performance = SequenceVm().render(sequence->program);
   const auto instrumentEvent = std::ranges::find_if(performance.tracks[0].events, [](const PerformanceEvent& event) {
     return std::holds_alternative<InstrumentPerformanceEvent>(event);
   });
@@ -565,10 +565,7 @@ void capcomSnesModuleDiscoversSequenceInstrumentsAndSamples() {
   const auto artifacts = session.exportCollection(
       project.collections()[0].id, ExportRequest{
                                        .kinds = {ExportKind::Midi},
-                                       .sequence =
-                                           {
-                                               .loopPolicy = LoopPolicy::PlayOnce,
-                                           },
+                                       .sequence = {.extraRepeats = 1},
                                        .modulationConversion = ModulationConversionPolicy::SynthModulators,
                                    });
   expect(artifacts.size() == 1, "value export should produce one MIDI artifact");
@@ -579,14 +576,11 @@ void capcomSnesModuleDiscoversSequenceInstrumentsAndSamples() {
          "Session MIDI export should match direct builder/exporter output");
 
   const Artifact individualMidi =
-      session.exportSequenceMidi(sequence->metadata.id, SequenceRenderOptions{.loopPolicy = LoopPolicy::PlayOnce});
+      session.exportSequenceMidi(sequence->metadata.id, {.extraRepeats = 1});
   const auto contextualMidi = session.exportCollection(
       project.collections()[0].id, ExportRequest{
                                        .kinds = {ExportKind::Midi},
-                                       .sequence =
-                                           {
-                                               .loopPolicy = LoopPolicy::PlayOnce,
-                                           },
+                                       .sequence = {.extraRepeats = 1},
                                        .modulationConversion = ModulationConversionPolicy::SequenceEventSimulation,
                                    });
   expect(contextualMidi.size() == 1 && individualMidi.bytes == contextualMidi[0].bytes,
@@ -1112,7 +1106,7 @@ void capcomSnesNoteStateCommandsAreTypedAndInterpreted() {
   expect(project.sourceMap().get(*attributeAnnotationId).label == "Note Attributes",
          "note-attribute annotation should carry a readable name");
 
-  const auto performance = SequenceVm(LoopPolicy::PlayOnce).render(sequence->program);
+  const auto performance = SequenceVm().render(sequence->program);
   const MidiSequence midiSequence = renderTestMidi(performance);
   expect(midiSequence.diagnostics.empty(), "CapcomSnes note-state emission should not report diagnostics");
   expect(!midiSequence.tracks.empty(), "CapcomSnes note-state emission should preserve tracks");
@@ -1402,7 +1396,7 @@ void capcomSnesReleaseRateIsStickyAcrossInstrumentChanges() {
       .behavior = config.behavior,
       .tracks = {track},
   };
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   expect(performance.diagnostics.empty(), "CapcomSnes dynamic release fixture should render without diagnostics");
 
   std::vector<const EnvelopePerformanceEvent*> envelopes;

@@ -79,7 +79,7 @@ std::vector<u8> sequenceBytes(std::initializer_list<u8> commands) {
 
 PerformanceSequence render(std::vector<u8> bytes, const Layout& layout = standardLayout()) {
   SequenceParse parsed = decodeSequence(ByteReader(SourceId{7}, bytes), layout, AssetId{1});
-  return SequenceVm(LoopPolicy::PlayOnce).render(parsed.program);
+  return SequenceVm().render(parsed.program);
 }
 
 double ninSnesLevelGain(u8 raw) {
@@ -1638,7 +1638,7 @@ void ninSnesIntelligentOverridesApplyOnInstrumentLoadAndDeduplicate() {
     const auto parsed = decodeSequence(ByteReader(SourceId{1}, bytes), layout, AssetId{1});
     expect(parsed.recipes.overrides.size() == 1 && parsed.recipes.overrides[0].srcn == 3,
            "FE3 and TA must capture instrument overwrites once per distinct definition");
-    const auto performance = SequenceVm(LoopPolicy::PlayOnce).render(parsed.program);
+    const auto performance = SequenceVm().render(parsed.program);
     for (const auto& event : performance.tracks[0].events) {
       if (const auto* instrument = std::get_if<InstrumentPerformanceEvent>(&event)) {
         expect(instrument->header.tick != 4, "FA only changes RAM; it must not change the active DSP instrument");
@@ -1829,7 +1829,7 @@ void ninSnesSunsoftRecognizesBgmLayouts() {
                layout->volumeTable.front() == 10 && layout->volumeTable.back() == 255,
            "Sunsoft should read the driver's nonstandard duration and velocity tables");
     const auto parsed = decodeSequence(reader, *layout, AssetId{1});
-    const auto performance = SequenceVm(LoopPolicy::PlayOnce).render(parsed.program);
+    const auto performance = SequenceVm().render(parsed.program);
     expect(performance.diagnostics.empty() && performance.tracks.size() == trackCount &&
                parsed.program.behavior.initialMasterLevel.value_or(1.0) ==
                    (id == ProfileId::SunsoftBenkei ? 1.0 : ninSnesLevelGain(0xb0)),
@@ -1945,7 +1945,7 @@ void ninSnesSunsoftFeAndGateFollowRevision() {
     layout.profile = id;
     layout.durationRateTable = {0x32, 0x65, 0x7f, 0x98, 0xb2, 0xcb, 0xe5, 0xff};
     const auto parsed = decodeSequence(ByteReader(SourceId{1}, bytes), layout, AssetId{1});
-    const auto performance = SequenceVm(LoopPolicy::PlayOnce).render(parsed.program);
+    const auto performance = SequenceVm().render(parsed.program);
     expect(performance.diagnostics.empty() && parsed.program.behavior.initialMasterLevel == ninSnesLevelGain(0xb0),
            "Sunsoft should start with the driver's initial master volume");
     bool noteFound = false;
@@ -1963,7 +1963,7 @@ void ninSnesSunsoftFeAndGateFollowRevision() {
            "FE operand lengths and the revision-specific gate calculation must keep the following note intact");
     expect(fadeFinished, "Sunsoft FE must preserve an active E6 fade and scale its output only in the later revision");
     // Rendering the captured program again must reset the extra global gain.
-    const auto replay = SequenceVm(LoopPolicy::PlayOnce).render(parsed.program);
+    const auto replay = SequenceVm().render(parsed.program);
     expect(replay.diagnostics.empty() && std::ranges::any_of(replay.tracks[0].events, [](const auto& event) {
              const auto* master = std::get_if<MasterLevelPerformanceEvent>(&event);
              return master && master->header.tick == 0 && master->linearGain == ninSnesLevelGain(0x80);
@@ -2142,7 +2142,7 @@ void ninSnesQuestSupportsTacticsOgre() {
                                       0x7f, 0,    0, 0,    0,    0,    0,    0,    0xfd, 0xfd, 0x8f, 0xe0, 0x40,
                                       0xfd, 0xfc, 0, 1,    0xe2, 5,    0xea, 2,    0x81, 0xfa, 2,    0xca, 0});
     const auto parsed = decodeSequence(ByteReader(SourceId{1}, bytes), questLayout(), AssetId{1});
-    const auto notes = questNotes(SequenceVm(LoopPolicy::PlayOnce).render(parsed.program));
+    const auto notes = questNotes(SequenceVm().render(parsed.program));
     expect(notes.size() == 3 && notes[1].key == 32 && notes[2].key == 62,
            "Quest variable operands and percussion must preserve stream boundaries and transpose rules");
     expect(parsed.recipes.overrides.size() == 2 && parsed.recipes.overrides[0].pitchHigh == 1 &&
@@ -2230,7 +2230,7 @@ void ninSnesQuestSupportsTacticsOgre() {
     const auto inlineProgram = decodeSequence(ByteReader(SourceId{1}, bytes), questLayout(), AssetId{1});
     expect(inlineProgram.recipes.overrides.size() == 2 && inlineProgram.recipes.overrides[0].srcn == 1 &&
                inlineProgram.recipes.overrides[1].srcn == 2 &&
-               questNotes(SequenceVm(LoopPolicy::PlayOnce).render(inlineProgram.program)).size() == 2,
+               questNotes(SequenceVm().render(inlineProgram.program)).size() == 2,
            "inline instruments and partial SRCN edits must preserve their data and command boundaries");
   }
 }
@@ -2307,7 +2307,7 @@ void ninSnesQuestSupportsOgreBattle() {
     expect(rows.size() == 5 && rows[0].srcn == 0 && rows[0].pitchHigh == 1 && rows[0].pitchLow == 0 &&
                rows[1].srcn == 0x3c && rows[2].noise && rows[3].srcn == 2 && rows[4].srcn == 5 &&
                parsed.program.behavior.initialTempoMicrosecondsPerQuarter == 402000 &&
-               questNotes(SequenceVm(LoopPolicy::PlayOnce).render(parsed.program)).size() == 5,
+               questNotes(SequenceVm().render(parsed.program)).size() == 5,
            "Quest SFX uses a fixed clock, banked samples, and four special instruments with low-byte address wrapping");
   }
 }

@@ -45,18 +45,16 @@ void Settings::ConversionSettings::setBankSelectStyle(BankSelectStyle style) con
   emit owner->conversionOptionsChanged();
 }
 
-int Settings::ConversionSettings::numSequenceLoops() const {
+int Settings::ConversionSettings::extraRepeats() const {
   settings.beginGroup(QStringLiteral("ConversionOptions"));
-  const int loops = std::clamp(settings.value(QStringLiteral("sequenceLoops"), 1).toInt(),
-                               0, kMaxSequenceLoops);
+  const int repeats = std::clamp(settings.value(QStringLiteral("sequenceLoops"), 1).toInt(), 0, kMaxExtraRepeats);
   settings.endGroup();
-  return loops;
+  return repeats;
 }
 
-void Settings::ConversionSettings::setNumSequenceLoops(int loops) const {
+void Settings::ConversionSettings::setExtraRepeats(int repeats) const {
   settings.beginGroup(QStringLiteral("ConversionOptions"));
-  settings.setValue(QStringLiteral("sequenceLoops"),
-                    std::clamp(loops, 0, kMaxSequenceLoops));
+  settings.setValue(QStringLiteral("sequenceLoops"), std::clamp(repeats, 0, kMaxExtraRepeats));
   settings.endGroup();
   emit owner->conversionOptionsChanged();
 }

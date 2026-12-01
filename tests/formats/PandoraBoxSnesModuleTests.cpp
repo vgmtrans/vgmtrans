@@ -82,7 +82,7 @@ PerformanceSequence render(std::initializer_list<u8> track, Version version = Ve
   const auto layout = findLayout(reader);
   expect(layout.has_value(), "fixture driver signatures should produce a layout");
   SequenceParse parsed = decodeSequence(reader, *layout, AssetId{501});
-  return SequenceVm(LoopPolicy::PlayOnce).render(parsed.program);
+  return SequenceVm().render(parsed.program);
 }
 
 void layoutAndSynthUseAuditedDriverTables() {
@@ -233,7 +233,7 @@ void slursAndNestedRepeatBreaksFollowDriverFlow() {
          "a count-one repeat break should skip the remainder of its first and only pass");
   const PerformanceSequence infinite = render({0xec, 0xff, 0x01, 4, 0xed, 0xf5});
   expect(infinite.diagnostics.empty() && eventsOfType<NotePerformanceEvent>(infinite.tracks.front()).size() == 1,
-         "$FF repeats should be declared loops and stop PlayOnce rendering after one pass");
+         "$FF repeats should be declared loops and stop after one pass by default");
 }
 
 }  // namespace

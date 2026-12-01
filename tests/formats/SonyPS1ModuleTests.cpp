@@ -200,7 +200,7 @@ void sonyPs1SequenceSupportsBothLoopCountGenerations() {
                                    return !command.parent && command.owner == ObjectRefs::asset(AssetId{81});
                                  }),
          "SonyPS1 source events should be sequence-owned roots rather than children of a synthetic track");
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   expect(performance.diagnostics.empty(), "modern SonyPS1 loop fixture should render without diagnostics");
   expect(std::ranges::any_of(performance.sourceSpans, [](const SourcePlaybackSpan& span) { return span.channel == 2; }),
          "SonyPS1 playback spans should retain each event's source channel");
@@ -246,7 +246,7 @@ void sonyPs1SequenceSupportsBothLoopCountGenerations() {
   expect(rippedLayout && rippedLayout->events.size() == 5 && rippedLayout->length == 34,
          "an infinite Sony loop should terminate layout discovery when a PSF rip omits End of Track");
   const PerformanceSequence rippedPerformance =
-      SequenceVm(LoopPolicy::PlayOnce).render(parseSonyPs1Sequence(rippedReader, AssetId{86}, *rippedLayout));
+      SequenceVm().render(parseSonyPs1Sequence(rippedReader, AssetId{86}, *rippedLayout));
   expect(rippedPerformance.diagnostics.empty(), "a ripped sequence ending at its infinite loop should render cleanly");
 
   const auto rippedWithoutEndOrLoop = sequenceFixture({
@@ -258,7 +258,7 @@ void sonyPs1SequenceSupportsBothLoopCountGenerations() {
   expect(noEndLayout && noEndLayout->events.size() == 3 && noEndLayout->length == 25,
          "ten zero-filled bytes should retain the legacy boundary for a PSF rip without End of Track");
   const PerformanceSequence noEndPerformance =
-      SequenceVm(LoopPolicy::PlayOnce).render(parseSonyPs1Sequence(noEndReader, AssetId{89}, *noEndLayout));
+      SequenceVm().render(parseSonyPs1Sequence(noEndReader, AssetId{89}, *noEndLayout));
   expect(noEndPerformance.diagnostics.empty(), "a zero-terminated PSF sequence should render cleanly");
   const auto noEndNotes = eventsOfType<NotePerformanceEvent>(noEndPerformance.tracks.front());
   expect(noEndNotes.size() == 1 && noEndNotes.front()->durationTicks == 10,
@@ -276,7 +276,7 @@ void sonyPs1SequenceSupportsBothLoopCountGenerations() {
   const auto sustainedLayout = readSonyPs1SequenceLayout(sustainedReader, 0);
   expect(sustainedLayout.has_value(), "SonyPS1 sustain fixture should have a valid sequence layout");
   const PerformanceSequence sustainedPerformance =
-      SequenceVm(LoopPolicy::PlayOnce).render(parseSonyPs1Sequence(sustainedReader, AssetId{90}, *sustainedLayout));
+      SequenceVm().render(parseSonyPs1Sequence(sustainedReader, AssetId{90}, *sustainedLayout));
   const auto sustainedNotes = eventsOfType<NotePerformanceEvent>(sustainedPerformance.tracks.front());
   expect(sustainedNotes.size() == 2 && sustainedNotes[0]->durationTicks == 10 && sustainedNotes[1]->header.tick == 11 &&
              sustainedNotes[1]->durationTicks == 4,
@@ -301,7 +301,7 @@ void sonyPs1TempoBytesPreserveSourceOrder() {
   expect(layout.has_value(), "SonyPS1 tempo fixture should have a valid sequence layout");
 
   const PerformanceSequence performance =
-      SequenceVm(LoopPolicy::PlayOnce).render(parseSonyPs1Sequence(reader, AssetId{91}, *layout));
+      SequenceVm().render(parseSonyPs1Sequence(reader, AssetId{91}, *layout));
   const auto tempos = eventsOfType<TempoPerformanceEvent>(performance.tracks.front());
   expect(performance.diagnostics.empty() && tempos.size() == 1 && tempos.front()->microsecondsPerQuarter == 0x012345,
          "SonyPS1 should assemble tempo bytes in encoded high-to-low order");

@@ -1235,8 +1235,7 @@ ExportRequest midiParityRequest(
   return ExportRequest{
       .kinds = {ExportKind::Midi},
       .sequence = {
-          .loopPolicy = LoopPolicy::PlayOnce,
-          .sequenceLoops = sequenceLoops,
+          .extraRepeats = sequenceLoops,
           .midi = midiOptions,
       },
       .modulationScaling = modulationScaling,
@@ -4011,11 +4010,7 @@ std::string performanceEventLocation(const SequenceProgram& program, const Perfo
 }
 
 PerformanceModulationStats performanceModulationStats(const SequenceProgram& program, u32 sequenceLoops) {
-  const PerformanceSequence performance = SequenceVm(SequenceVmOptions{
-                                                         .loopPolicy = LoopPolicy::PlayOnce,
-                                                         .sequenceLoops = sequenceLoops,
-                                                     })
-                                              .render(program);
+  const PerformanceSequence performance = SequenceVm({.extraRepeats = sequenceLoops}).render(program);
   if (!performance.diagnostics.empty()) {
     throw std::runtime_error("performance render reported: " + performance.diagnostics.front().message);
   }
@@ -5596,10 +5591,7 @@ int compareCapcomSnesRsnDirectExport(const std::filesystem::path& path) {
 
   const auto collectionExports = session.exportAllCollections(ExportRequest{
       .kinds = {ExportKind::Midi, ExportKind::SoundFont2, ExportKind::Dls, ExportKind::Wav},
-      .sequence =
-          {
-              .loopPolicy = LoopPolicy::PlayOnce,
-          },
+      .sequence = {.extraRepeats = 1},
   });
   if (collectionExports.size() != project.collections().size()) {
     std::cout << "value all-collection export count differs: collections=" << project.collections().size()

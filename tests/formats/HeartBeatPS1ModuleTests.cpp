@@ -137,7 +137,7 @@ void sequenceModelsAuditedDriverFeatures() {
   const SequenceProgram program = parseHeartBeatPs1Sequence(
       reader, AssetId{91}, layout, {HeartBeatPs1InstrumentInfo{.bank = 1, .program = 0, .tones = {tone}}});
 
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   expect(performance.diagnostics.empty(), "HeartBeatPS1 feature fixture should render without diagnostics");
   const auto modulation = eventsOfType<ModulationPerformanceEvent>(performance.tracks.front());
   expect(std::ranges::any_of(modulation,
@@ -195,7 +195,7 @@ void interleavedTimingAndGlobalLoops() {
     auto layout = *container->sequence;
     layout.trackCount = 2;
     const auto program = parseHeartBeatPs1Sequence(ByteReader{SourceId{91}, bytes}, AssetId{91}, layout, {});
-    const auto performance = SequenceVm({.loopPolicy = LoopPolicy::PlayOnce, .sequenceLoops = 1}).render(program);
+    const auto performance = SequenceVm({.extraRepeats = 1}).render(program);
     expect(program.streamCount() == 1 && performance.tracks.size() == 2 && performance.diagnostics.empty(),
            "HeartBeatPS1 should execute one stream serving two tracks");
     const auto& first = performance.tracks[0];
@@ -236,7 +236,7 @@ void moduleBuildsEmbeddedWaveBank() {
   expect(std::abs(instrument.regions.front().unityKey - 59.5) < 0.000001 && instrument.reverb == 1.0,
          "fine tuning should use the driver's low seven bits and preserve tone-default reverb routing");
   const auto* sequence = snapshot.asset<SequenceProgramAsset>(*collection.selection.sequence);
-  const auto performance = SequenceVm(LoopPolicy::PlayOnce).render(sequence->program);
+  const auto performance = SequenceVm().render(sequence->program);
   const auto bends = eventsOfType<PitchBendPerformanceEvent>(performance.tracks.front());
   expect(bends.size() == 2 && std::abs(bends.front()->semitones + 6.0) < 0.001 &&
              std::abs(bends.back()->semitones - 12.0) < 0.001,

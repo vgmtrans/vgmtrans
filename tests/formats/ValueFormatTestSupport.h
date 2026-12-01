@@ -109,7 +109,7 @@ inline void expectScanSharesPlaybackSource(const vgmtrans::core::FormatModule& f
   if (lifetime.expired()) {
     throw std::runtime_error("the copied runtime should share its source after the scan is released");
   }
-  const auto performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const auto performance = SequenceVm().render(program);
   if (!performance.diagnostics.empty() || performance.tracks.empty() ||
       std::ranges::none_of(performance.tracks.front().events, [](const PerformanceEvent& event) {
         return std::holds_alternative<NotePerformanceEvent>(event);

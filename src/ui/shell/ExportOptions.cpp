@@ -62,7 +62,7 @@ struct Option {
 // Keep parsing, supported targets, and help together.
 constexpr Option options[] = {
     {"--loops", "N", "Extra sequence repeats (default: 1)", true,
-     [](ExportRequest& r, std::string_view v) { r.sequence.sequenceLoops = loopCount(v); }},
+     [](ExportRequest& r, std::string_view v) { r.sequence.extraRepeats = loopCount(v); }},
     {"--bank-select", "gs|mma", "GS: CC0 only (default); MMA: CC0 + CC32", true,
      [](ExportRequest& r, std::string_view v) {
        r.sequence.midi.bankSelectStyle = choice<MidiBankSelectStyle>(

@@ -172,14 +172,14 @@ void MenuBar::appendOptionsMenu() {
       },
       [](DynamicEnvelopePolicy conversion) { Settings::the()->conversion.setDynamicEnvelopeConversion(conversion); });
 
-  QMenu* loops = m_optionsMenu->addMenu(tr("Sequence Loops"));
+  QMenu* loops = m_optionsMenu->addMenu(tr("Extra Sequence Repeats"));
   auto* loopsGroup = new QActionGroup(loops);
   loopsGroup->setExclusive(true);
-  const int savedLoops = Settings::the()->conversion.numSequenceLoops();
+  const int savedRepeats = Settings::the()->conversion.extraRepeats();
   const std::array loopOptions{
-      std::pair{tr("0 Loops"), 0},
-      std::pair{tr("1 Loop"), 1},
-      std::pair{tr("2 Loops"), 2},
+      std::pair{tr("0 Repeats"), 0},
+      std::pair{tr("1 Repeat"), 1},
+      std::pair{tr("2 Repeats"), 2},
   };
   std::array<QAction*, 3> presetLoopActions{};
   size_t loopIndex = 0;
@@ -187,27 +187,27 @@ void MenuBar::appendOptionsMenu() {
     QAction* action = loops->addAction(label);
     action->setData(count);
     action->setCheckable(true);
-    action->setChecked(savedLoops == count);
+    action->setChecked(savedRepeats == count);
     loopsGroup->addAction(action);
     presetLoopActions[loopIndex++] = action;
   }
   QAction* custom = loops->addAction(tr("Custom..."));
   custom->setData(-1);
   custom->setCheckable(true);
-  custom->setChecked(savedLoops > 2);
-  if (savedLoops > 2) {
-    custom->setText(tr("Custom (%1)").arg(savedLoops));
+  custom->setChecked(savedRepeats > 2);
+  if (savedRepeats > 2) {
+    custom->setText(tr("Custom (%1)").arg(savedRepeats));
   }
   loopsGroup->addAction(custom);
 
   const auto updateLoopMenu = [presetLoopActions, custom, loopsGroup]() {
-    const int currentLoops = Settings::the()->conversion.numSequenceLoops();
+    const int currentRepeats = Settings::the()->conversion.extraRepeats();
     QSignalBlocker blocker(loopsGroup);
-    if (currentLoops >= 0 && currentLoops < static_cast<int>(presetLoopActions.size())) {
+    if (currentRepeats >= 0 && currentRepeats < static_cast<int>(presetLoopActions.size())) {
       custom->setText(tr("Custom..."));
-      presetLoopActions[static_cast<size_t>(currentLoops)]->setChecked(true);
+      presetLoopActions[static_cast<size_t>(currentRepeats)]->setChecked(true);
     } else {
-      custom->setText(tr("Custom (%1)").arg(currentLoops));
+      custom->setText(tr("Custom (%1)").arg(currentRepeats));
       custom->setChecked(true);
     }
   };
@@ -216,15 +216,15 @@ void MenuBar::appendOptionsMenu() {
     int value = action->data().toInt();
     if (value < 0) {
       bool accepted = false;
-      value = QInputDialog::getInt(this, tr("Sequence loops"), tr("Number of loops"),
-                                   Settings::the()->conversion.numSequenceLoops(), 0,
-                                   Settings::ConversionSettings::kMaxSequenceLoops, 1, &accepted);
+      value = QInputDialog::getInt(this, tr("Extra Sequence Repeats"), tr("Repeats after the first pass"),
+                                   Settings::the()->conversion.extraRepeats(), 0,
+                                   Settings::ConversionSettings::kMaxExtraRepeats, 1, &accepted);
       if (!accepted) {
         updateLoopMenu();
         return;
       }
     }
-    Settings::the()->conversion.setNumSequenceLoops(value);
+    Settings::the()->conversion.setExtraRepeats(value);
     updateLoopMenu();
   });
   connect(loops, &QMenu::aboutToShow, this, updateLoopMenu);

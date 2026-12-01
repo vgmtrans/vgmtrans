@@ -208,7 +208,7 @@ PerformanceSequence render(Version version, std::vector<u8> bytes) {
   program.behavior.initialLevel = version == Version::SeikenDensetsu3
                                       ? 0x3c / 128.0
                                       : (version == Version::BahamutLagoon ? 0x50 / 128.0 : 0x64 / 128.0);
-  return SequenceVm(LoopPolicy::PlayOnce).render(program);
+  return SequenceVm().render(program);
 }
 
 void layoutsAndHeadersAreVersioned() {

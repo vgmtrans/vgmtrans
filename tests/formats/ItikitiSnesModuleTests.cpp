@@ -51,7 +51,7 @@ PerformanceSequence render(std::vector<u8> bytes, u8 group = 0, u8 echoDelay = 4
       .behavior = config.behavior,
       .tracks = {decodeSourceTrack(ByteReader(SourceId{201}, bytes), 0, 0, 0, group)},
   };
-  return SequenceVm(LoopPolicy::PlayOnce).render(program);
+  return SequenceVm().render(program);
 }
 
 std::vector<u8> scannerFixture() {

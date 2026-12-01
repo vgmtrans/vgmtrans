@@ -34,11 +34,8 @@ namespace {
 
   PerformanceSequence performance;
   try {
-    performance = SequenceVm(SequenceVmOptions{
-                                 .loopPolicy = options.loopPolicy,
-                                 .sequenceLoops = options.sequenceLoops,
-                             })
-                      .render(sequence.program, runtime);
+    const SequenceVm vm({.loopPolicy = options.loopPolicy, .extraRepeats = options.extraRepeats});
+    performance = vm.render(sequence.program, runtime);
   } catch (const std::exception& error) {
     return RenderedCollection{
         .diagnostics = {exportError("Sequence rendering failed: " + std::string(error.what()),

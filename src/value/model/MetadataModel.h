@@ -72,11 +72,10 @@ struct Timebase {
   [[nodiscard]] constexpr u32 midiDivision() const { return midiPpqn == 0 ? ppqn : midiPpqn; }
 };
 
-// How export should treat source loops. The parsed sequence still keeps the
-// original loop commands for formats that can represent them directly.
+// Render infinite loops with the requested extra repeats or mark their start and end.
 enum class LoopPolicy {
-  PlayOnce = 1,
-  Preserve = 2,
+  RepeatCount = 1,
+  PreserveMarkers = 2,
 };
 
 }  // namespace vgmtrans::core

@@ -245,7 +245,7 @@ SequenceProgram decodeTestSequenceProgram(std::initializer_list<u8> commands) {
 }
 
 PerformanceSequence renderTestPerformance(std::initializer_list<u8> commands) {
-  return SequenceVm(LoopPolicy::PlayOnce).render(decodeTestSequenceProgram(commands));
+  return SequenceVm().render(decodeTestSequenceProgram(commands));
 }
 
 }  // namespace
@@ -448,7 +448,7 @@ void ndsSequenceDecodesAndRendersNoteWaitCommands() {
       .behavior = config.behavior,
       .tracks = {track},
   };
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   expect(performance.diagnostics.empty(), "NDS SSEQ fixture should render without diagnostics");
   expect(performance.tracks.size() == 1 && performance.tracks[0].endTick == 30,
          "NDS note-wait should make notes advance time before the rest command");
@@ -529,7 +529,7 @@ void ndsSequenceDecodesAndRendersNoteWaitCommands() {
       .behavior = config.behavior,
       .tracks = {expressionTrack},
   };
-  const MidiSequence expressionMidi = renderTestMidi(SequenceVm(LoopPolicy::PlayOnce).render(expressionProgram));
+  const MidiSequence expressionMidi = renderTestMidi(SequenceVm().render(expressionProgram));
   expect(isMidiController(expressionMidi.tracks[0].events[1], MidiController::Expression),
          "NDS expression opcode should render as MIDI expression");
 }
@@ -556,7 +556,7 @@ void ndsSequenceComposesPitchBendRangeBehavior() {
       .behavior = config.behavior,
       .tracks = {track},
   };
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   expect(performance.diagnostics.empty() && performance.tracks[0].events.size() == 2,
          "NDS composed pitch actions should render without additional commands");
   expect(std::get<PitchBendRangePerformanceEvent>(performance.tracks[0].events[0]).cents == 1200 &&
@@ -597,7 +597,7 @@ void ndsSequenceEmitsStickyDynamicAdsr() {
                                                        }),
       "NDS D0-D3 should decode as executable two-byte envelope commands");
 
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   expect(performance.diagnostics.empty(), "NDS dynamic ADSR fixture should render without diagnostics");
 
   const auto& events = performance.tracks.front().events;
@@ -701,7 +701,7 @@ void ndsSynthModulatorsUseSequenceLfoRanges() {
       0x10,  // speed 16 -> 6 Hz
       0xff,
   });
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   const SequenceModulationProfile profile = analyzeSequenceModulation(performance);
   expect(profile.instruments.vibrato && profile.instruments.tremolo &&
              std::abs(profile.instruments.vibrato->maxDepthCents - 99.21875) < 0.000001 &&
@@ -981,7 +981,7 @@ void ndsSequenceExecutesCallAndReturn() {
       .behavior = config.behavior,
       .tracks = {track},
   };
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   expect(performance.diagnostics.empty(), "NDS call fixture should render without diagnostics");
   expect(performance.tracks.size() == 1 && performance.tracks[0].endTick == 12,
          "NDS call fixture should return to the fallthrough rest command");
@@ -1006,7 +1006,7 @@ void ndsSequenceExecutesCallAndReturn() {
       .behavior = config.behavior,
       .tracks = {linearizedTrack},
   };
-  const PerformanceSequence linearizedPerformance = SequenceVm(LoopPolicy::PlayOnce).render(linearizedProgram);
+  const PerformanceSequence linearizedPerformance = SequenceVm().render(linearizedProgram);
   expect(linearizedPerformance.diagnostics.empty(),
          "NDS linearized call fixture should render without missing-target diagnostics");
 
@@ -1039,7 +1039,7 @@ void ndsSequenceExecutesCallAndReturn() {
       .behavior = config.behavior,
       .tracks = {overlapTrack},
   };
-  const PerformanceSequence overlapPerformance = SequenceVm(LoopPolicy::PlayOnce).render(overlapProgram);
+  const PerformanceSequence overlapPerformance = SequenceVm().render(overlapProgram);
   expect(overlapPerformance.diagnostics.empty(),
          "NDS linearized overlap fixture should render without unpaired-return diagnostics");
 }
@@ -1283,7 +1283,7 @@ void ndsMalformedRecoveryKeepsExecutableJumps() {
   program.runtime = ndsSequenceRuntime();
   program.behavior.commandLimit = 64;
   program.tracks = {track};
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   expect(performance.diagnostics.empty(), "NDS recovered jump loop should stop without hitting the command limit");
   expect(performance.tracks.size() == 1 && performance.tracks[0].endTick == 2,
          "NDS recovered jump loop should render one pass through the subroutine loop");

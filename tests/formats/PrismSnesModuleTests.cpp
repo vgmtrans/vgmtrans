@@ -223,7 +223,7 @@ void dynamicDriverFeaturesRenderFromCapturedTables() {
   const ByteReader reader(SourceId{305}, fixture.data());
   const Layout layout = *findLayout(reader);
   SequenceProgram parsed = decodeSequence(RetainedSource::copyOf(reader), layout, AssetId{305});
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(parsed);
+  const PerformanceSequence performance = SequenceVm().render(parsed);
   const PerformanceTrack& track = performance.tracks.front();
 
   const auto tempo = eventsOfType<TempoPerformanceEvent>(track);
@@ -262,7 +262,7 @@ void gainTablesControlNoteAmplitude() {
   const ByteReader reader(SourceId{307}, fixture.data());
   const Layout layout = *findLayout(reader);
   SequenceProgram parsed = decodeSequence(RetainedSource::copyOf(reader), layout, AssetId{307});
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(parsed);
+  const PerformanceSequence performance = SequenceVm().render(parsed);
   const PerformanceTrack& track = performance.tracks.front();
   const auto expression = eventsOfType<ExpressionPerformanceEvent>(track);
   expect(
@@ -293,7 +293,7 @@ void instrumentChangesWaitForTheNextAttack() {
   const ByteReader reader(SourceId{308}, fixture.data());
   const Layout layout = *findLayout(reader);
   SequenceProgram parsed = decodeSequence(RetainedSource::copyOf(reader), layout, AssetId{308});
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(parsed);
+  const PerformanceSequence performance = SequenceVm().render(parsed);
   const PerformanceTrack& track = performance.tracks.front();
   const auto instruments = eventsOfType<InstrumentPerformanceEvent>(track);
   const auto envelopes = eventsOfType<EnvelopePerformanceEvent>(track);
@@ -322,7 +322,7 @@ void leadingTiesAreSilentDelays() {
   fixture.commands({0xef, 0x20, 0x72, 0xee, 0x02, 0x3c, 0x08, 0xff});
   const ByteReader reader(SourceId{309}, fixture.data());
   const auto parsed = decodeSequence(RetainedSource::copyOf(reader), *findLayout(reader), AssetId{309});
-  const auto performance = SequenceVm(LoopPolicy::PlayOnce).render(parsed);
+  const auto performance = SequenceVm().render(parsed);
   const PerformanceTrack& track = performance.tracks.front();
   const auto notes = eventsOfType<NotePerformanceEvent>(track);
 
@@ -378,7 +378,7 @@ void subtrackTriggersRunTheirChildScore() {
   expect(parsed.tracks.front().commands.size() == 4 && parsed.tracks.front().commands[2].range.size == 2,
          "ED must reset manual duration before decoding its trigger notes");
 
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(parsed);
+  const PerformanceSequence performance = SequenceVm().render(parsed);
   const auto notes = eventsOfType<NotePerformanceEvent>(performance.tracks.front());
   const auto instruments = eventsOfType<InstrumentPerformanceEvent>(performance.tracks.front());
   expect(performance.diagnostics.empty() && notes.size() == 1 && notes.front()->key == 60.0 &&

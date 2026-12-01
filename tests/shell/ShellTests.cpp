@@ -290,7 +290,7 @@ void exportOptionParsing() {
       parse({"sf2", "--loops=0x2", "--bank-select", "mma", "--pitch-transitions=pitch-bend", "--tuning", "rpn",
              "--terminate-previous-voice", "--use-channel-10", "--modulation=events", "--modulation-scaling",
              "observed", "--dynamic-envelopes", "--used-instruments", "--sample-filter=psx", "midi"});
-  expect(custom.kinds == std::vector{ExportKind::SoundFont2, ExportKind::Midi} && custom.sequence.sequenceLoops == 2,
+  expect(custom.kinds == std::vector{ExportKind::SoundFont2, ExportKind::Midi} && custom.sequence.extraRepeats == 2,
          "formats and spaced/equals options should combine in command order");
   expect(custom.sequence.midi.bankSelectStyle == MidiBankSelectStyle::MsbAndLsb &&
              custom.sequence.midi.pitchTransitions == MidiPitchTransitionRendering::PitchBend &&
@@ -329,7 +329,7 @@ void exportOptionParsing() {
   expect(defaults.dynamicEnvelopes == DynamicEnvelopePolicy::InstrumentVariants &&
              parse({"--no-dynamic-envelopes"}).dynamicEnvelopes == DynamicEnvelopePolicy::Ignore,
          "dynamic envelope conversion should default to enabled and allow opting out");
-  expect(reset.sequence.sequenceLoops == defaults.sequence.sequenceLoops &&
+  expect(reset.sequence.extraRepeats == defaults.sequence.extraRepeats &&
              reset.sequence.midi.bankSelectStyle == defaults.sequence.midi.bankSelectStyle &&
              reset.sequence.midi.pitchTransitions == defaults.sequence.midi.pitchTransitions &&
              reset.sequence.midi.tuning == defaults.sequence.midi.tuning &&
@@ -381,7 +381,7 @@ void exportOptionsReachCore(const std::filesystem::path& directory) {
   const auto exportDir = directory / "options";
   const auto destination = "'" + exportDir.string() + "'";
   ExportRequest request{.kinds = {ExportKind::Midi, ExportKind::SoundFont2, ExportKind::Dls}};
-  request.sequence.sequenceLoops = 0;
+  request.sequence.extraRepeats = 0;
   request.sequence.midi.bankSelectStyle = MidiBankSelectStyle::MsbAndLsb;
   request.sequence.midi.pitchTransitions = MidiPitchTransitionRendering::PitchBend;
   request.sequence.midi.tuning = MidiTuningRendering::CoarseAndFineTune;
@@ -450,7 +450,7 @@ void exportsUseCoreArtifacts(const std::filesystem::path& directory) {
     fixture.ok("export-asset " + std::to_string(id) + " " + destination + " " + format);
   }
   fixture.ok("export 0 " + destination + " midi --loops 0");
-  const auto once = fixture.session.exportCollection(CollectionId{0}, ExportRequest{.sequence = {.sequenceLoops = 0}});
+  const auto once = fixture.session.exportCollection(CollectionId{0}, ExportRequest{.sequence = {.extraRepeats = 0}});
   expect(readFile(exportDir / once[0].filename) == once[0].bytes && once[0].bytes != expected[0].bytes,
          "loop options must reach the core renderer");
   fixture.seed();
@@ -460,7 +460,7 @@ void exportsUseCoreArtifacts(const std::filesystem::path& directory) {
          "export all should separate duplicate collection titles");
   fixture.ok("stitch " + destination + " 1 0 --loops 0");
   const std::array ids{CollectionId{1}, CollectionId{0}};
-  const auto stitched = fixture.session.stitchCollections(ids, ExportRequest{.sequence = {.sequenceLoops = 0}});
+  const auto stitched = fixture.session.stitchCollections(ids, ExportRequest{.sequence = {.extraRepeats = 0}});
   expect(stitched.complete() && readFile(exportDir / stitched.midi.filename) == stitched.midi.bytes &&
              readFile(exportDir / stitched.soundFont.filename) == stitched.soundFont.bytes,
          "stitch should write the core's ordered MIDI/SF2 pair");

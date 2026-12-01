@@ -92,7 +92,7 @@ PerformanceSequence render(Profile profile, std::vector<u8> bytes, u32 floor = 0
   };
   const double initialChannelGain = profile == Profile::KillerInstinct ? 0.5 : 127.0 / 128.0;
   program.behavior.initialStereoBalance = StereoBalance{initialChannelGain, initialChannelGain};
-  return SequenceVm(LoopPolicy::PlayOnce).render(program);
+  return SequenceVm().render(program);
 }
 
 template <class Event>
@@ -326,7 +326,7 @@ void rareSnesSignedStereoVolumesPreserveDriverRelativeLevels() {
           },
   };
   presetProgram.behavior.initialStereoBalance = StereoBalance{127.0 / 128.0, 127.0 / 128.0};
-  const PerformanceSequence localPresets = SequenceVm(LoopPolicy::PlayOnce).render(presetProgram);
+  const PerformanceSequence localPresets = SequenceVm().render(presetProgram);
   const auto firstTrackBalances = events<StereoBalancePerformanceEvent>(localPresets);
   expect(localPresets.diagnostics.empty() && firstTrackBalances.size() == 2 &&
              std::abs(firstTrackBalances.back()->leftGain - 0.5) < 0.000001 &&

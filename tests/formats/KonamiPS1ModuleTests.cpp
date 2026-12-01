@@ -94,7 +94,7 @@ void layoutsUseAuditedSizesAndBothTableGenerations() {
          "fixed-table KDT should use its 32-slot, 0x50-byte header");
   expect(findKonamiPs1Sequences(ByteReader(SourceId{202}, fixed)).size() == 1,
          "the scanner should recognize Azure Dreams' space-terminated KDT signature");
-  const auto fixedPerformance = SequenceVm(LoopPolicy::PlayOnce)
+  const auto fixedPerformance = SequenceVm()
                                     .render(parseKonamiPs1Sequence(ByteReader(SourceId{202}, fixed), AssetId{202},
                                                                    *fixedLayout, kAzureDreamsCounterTarget));
   expect(fixedPerformance.initialTempoMicrosecondsPerQuarter == 500122 &&
@@ -158,7 +158,7 @@ void sequenceModelsDriverLfosAdsrReverbAndTempo() {
       .originalAdsr2 = initialAdsr2,
   };
   const PerformanceSequence performance =
-      SequenceVm(LoopPolicy::PlayOnce)
+      SequenceVm()
           .render(parseKonamiPs1Sequence(reader, AssetId{204}, *layout, kSuikoden2CounterTarget, {tone}));
   expect(performance.diagnostics.empty(), "audited KonamiPS1 feature fixture should render cleanly");
   const auto tempos = eventsOfType<TempoPerformanceEvent>(performance.tracks.front());
@@ -224,7 +224,7 @@ void cc119RestoresTheBankAdsr() {
   const u16 adsr1 = composePsxAdsr1(1, 0x40, 8, 8);
   const u16 adsr2 = composePsxAdsr2(1, 1, 0x30, 1, 0x10);
   const auto performance =
-      SequenceVm(LoopPolicy::PlayOnce)
+      SequenceVm()
           .render(parseKonamiPs1Sequence(
               reader, AssetId{207}, *layout, kSuikoden2CounterTarget,
               {Tone{.adsr1 = adsr1, .adsr2 = adsr2, .originalAdsr1 = adsr1, .originalAdsr2 = adsr2}}));
@@ -249,7 +249,7 @@ void sequenceModelsIndependentChannelAndRandomPitch() {
   const ByteReader reader(SourceId{206}, bytes);
   const auto layout = readKonamiPs1SequenceLayout(reader, 0);
   expect(layout.has_value(), "audited layered-pitch fixture should parse");
-  const auto performance = SequenceVm(LoopPolicy::PlayOnce)
+  const auto performance = SequenceVm()
                                .render(parseKonamiPs1Sequence(reader, AssetId{206}, *layout, kSuikoden2CounterTarget));
   const auto modulation = eventsOfType<ModulationPerformanceEvent>(performance.tracks.front());
   const auto find = [&](ModulationPerformanceTarget target, PitchBendLayerId layer) {
@@ -314,7 +314,7 @@ void loopUsesCc99AndDataEntryCount() {
                                          return event.loopDestination.has_value() && event.loopCount == 2;
                                        }),
          "CC99 20 / CC6 / CC99 30 should recover the driver's loop frame");
-  const auto performance = SequenceVm(LoopPolicy::PlayOnce)
+  const auto performance = SequenceVm()
                                .render(parseKonamiPs1Sequence(reader, AssetId{205}, *layout, kSuikoden2CounterTarget));
   expect(eventsOfType<NotePerformanceEvent>(performance.tracks.front()).size() == 3,
          "a loop count of two should jump twice and play its body three times");
@@ -340,7 +340,7 @@ void channelResetHardStopsSustainedVoices() {
   const ByteReader reader(SourceId{208}, bytes);
   const auto layout = readKonamiPs1SequenceLayout(reader, 0);
   expect(layout.has_value(), "channel-reset fixture should parse");
-  const auto performance = SequenceVm(LoopPolicy::PlayOnce)
+  const auto performance = SequenceVm()
                                .render(parseKonamiPs1Sequence(reader, AssetId{208}, *layout, kSuikoden2CounterTarget));
   const auto notes = eventsOfType<NotePerformanceEvent>(performance.tracks.front());
   expect(notes.size() == 1 && notes.front()->durationTicks == 3,

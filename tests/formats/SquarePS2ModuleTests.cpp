@@ -290,7 +290,7 @@ void syntheticArchiveCoversDriverFeatures() {
   expect(bank.instruments.front().reverb == 1.0, "WD routing overrides should retain wet-send capability");
 
   const auto rendered = renderCollection(*binding.collection,
-                                         SequenceRenderOptions{.loopPolicy = LoopPolicy::PlayOnce, .sequenceLoops = 0});
+                                         SequenceRenderOptions{.extraRepeats = 0});
   expect(rendered.performance.has_value(), "SquarePS2 collection should render");
   const auto& performance = *rendered.performance;
   expect(countEvents<NotePerformanceEvent>(performance) == 3, "split note-on/off commands should form three notes");
@@ -324,13 +324,13 @@ void syntheticArchiveCoversDriverFeatures() {
   });
   expect(reverbEvents >= 1 && wetRouting, "SPU2 effect routing should emit a full wet-send event");
   const auto repeated = renderCollection(*binding.collection,
-                                         SequenceRenderOptions{.loopPolicy = LoopPolicy::PlayOnce, .sequenceLoops = 1});
+                                         SequenceRenderOptions{.extraRepeats = 1});
   expect(repeated.performance && countEvents<NotePerformanceEvent>(*repeated.performance) == 5 &&
              std::ranges::all_of(repeated.performance->tracks,
                                  [](const PerformanceTrack& track) { return track.endTick == 40; }),
          "the source-track-1 loop should replay every track from its shared tick-8 snapshot");
   const auto playback = session.preparePlayback(
-      collection->id, PlaybackRequest{.sequence = {.loopPolicy = LoopPolicy::PlayOnce, .sequenceLoops = 0}});
+      collection->id, PlaybackRequest{.sequence = {.extraRepeats = 0}});
   expect(playback.playable(), "SquarePS2 playback preparation should produce both MIDI and SoundFont data");
 }
 
@@ -344,7 +344,7 @@ void fadesUseTheDelayedCommandTime() {
   };
   const BgmLayout layout{.tracks = {{.length = static_cast<u32>(events.size())}}};
   const auto program = parseBgm(ByteReader{SourceId{1}, events}, AssetId{1}, layout);
-  const auto performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const auto performance = SequenceVm().render(program);
   expect(performance.diagnostics.empty(), "delayed fades should render without diagnostics");
   const auto& track = performance.tracks.at(0);
   expect(track.automations.size() == 2, "level and pan should each declare one fade");
@@ -461,8 +461,8 @@ void scanRealArchive(const std::filesystem::path& path) {
   const auto binding = bindCollection(snapshot, collection->id);
   expect(binding.collection.has_value(), "real SquarePS2 collection should bind");
   const auto playback = session.preparePlayback(
-      collection->id, PlaybackRequest{.sequence = {.loopPolicy = LoopPolicy::PlayOnce, .sequenceLoops = 0}});
-  const auto performance = renderTestCollection(snapshot, collection->id, {.sequenceLoops = 0});
+      collection->id, PlaybackRequest{.sequence = {.extraRepeats = 0}});
+  const auto performance = renderTestCollection(snapshot, collection->id, {.extraRepeats = 0});
   expect(playback.playable() && countEvents<NotePerformanceEvent>(performance) != 0,
          "real SquarePS2 BGM should prepare playable MIDI and SoundFont data");
   const auto* sequence = snapshot.asset<SequenceProgramAsset>(*collection->selection.sequence);

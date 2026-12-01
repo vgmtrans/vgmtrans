@@ -23,7 +23,7 @@ int main(int argc, char** argv) {
                        .exports =
                            vgmtrans::core::ExportRequest{
                                .kinds = {vgmtrans::core::ExportKind::Midi, vgmtrans::core::ExportKind::SoundFont2},
-                               .sequence = {.loopPolicy = vgmtrans::core::LoopPolicy::PlayOnce},
+                               .sequence = {.extraRepeats = 1},
                                // Active-voice ADSR writes remain exact in the
                                // performance model but have no portable
                                // SoundFont/MIDI equivalent.

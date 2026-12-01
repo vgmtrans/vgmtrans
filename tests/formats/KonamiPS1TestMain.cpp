@@ -41,7 +41,7 @@ int main(int argc, char** argv) {
       ++sequences;
       std::cout << "  " << sequence->metadata.name << " at 0x" << std::hex << sequence->metadata.range.offset
                 << std::dec << '\n';
-      const auto performance = SequenceVm(LoopPolicy::PlayOnce).render(sequence->program);
+      const auto performance = SequenceVm().render(sequence->program);
       renderFailures += performance.tracks.empty() || !performance.diagnostics.empty();
       const auto collection = std::ranges::find_if(snapshot.collections(), [&](const Collection& candidate) {
         return candidate.selection.sequence == sequence->metadata.id;

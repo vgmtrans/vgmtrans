@@ -113,7 +113,7 @@ SequenceParse parse(const std::vector<u8>& bytes) {
 
 PerformanceSequence render(const std::vector<u8>& bytes) {
   SequenceParse parsed = parse(bytes);
-  return SequenceVm(LoopPolicy::PlayOnce).render(parsed.program);
+  return SequenceVm().render(parsed.program);
 }
 
 void layoutAndModuleUseLiveSongState() {
@@ -302,7 +302,7 @@ void sourceBackedRuntimeOutlivesItsInputBuffer() {
     const std::vector<u8> bytes = fixture();
     return parse(bytes).program;
   }();
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   expect(performance.diagnostics.empty() && !performance.tracks.empty(),
          "deferred playback should retain the source tables it reads");
 }

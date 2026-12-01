@@ -80,7 +80,7 @@ PerformanceSequence render(Version version, u8 shift, bool velocity, std::vector
       .tracks = {decodeSourceTrack(ByteReader(SourceId{151}, bytes), version, shift, velocity, 0, 0)},
   };
   program.behavior.initialTempoMicrosecondsPerQuarter = 512000;
-  return SequenceVm(LoopPolicy::PlayOnce).render(program);
+  return SequenceVm().render(program);
 }
 
 std::vector<u8> v2ScannerFixture() {
@@ -223,7 +223,7 @@ void headerDecodesEveryVersionTwoRecipe() {
   const SequenceParse parsed = decodeSequence(
       reader, Layout{.version = Version::V2, .sequenceHeaderAddress = 0x100, .noteLengthTableAddress = 0x340},
       AssetId{155});
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(parsed.program);
+  const PerformanceSequence performance = SequenceVm().render(parsed.program);
   const auto reverbs = eventsOfType<ReverbPerformanceEvent>(performance.tracks.front());
   const auto levels = eventsOfType<LevelPerformanceEvent>(performance.tracks.front());
   const ReverbPerformanceEvent* reverb = reverbs.empty() ? nullptr : reverbs.back();
@@ -464,7 +464,7 @@ void optionalRealCorpusSmokeTest() {
       std::vector<Diagnostic> diagnostics;
       const SequenceParse parsed = decodeSequence(reader, *layout, AssetId{154 + files}, nullptr, &diagnostics);
       decoded += !parsed.program.tracks.empty();
-      const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(parsed.program);
+      const PerformanceSequence performance = SequenceVm().render(parsed.program);
       rendered += !performance.tracks.empty();
       clean += diagnostics.empty() && performance.diagnostics.empty();
       unsupported += std::ranges::any_of(parsed.program.tracks, [](const TrackProgram& track) {

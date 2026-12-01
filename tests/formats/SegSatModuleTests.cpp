@@ -318,7 +318,7 @@ void segSatTempoDeltaBytesPreserveSourceOrder() {
                                                           .normalTrackEnd = 17,
                                                           .tempoLoop = 0,
                                                       });
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   const auto tempo = std::ranges::find_if(performance.tracks.front().events, [](const PerformanceEvent& event) {
     return std::holds_alternative<TempoPerformanceEvent>(event);
   });
@@ -348,7 +348,7 @@ void segSatCollectionBindingSuppliesVlTablesToSequence() {
                                           snapshot.sourceMap().assetOwner(id) == sequence.metadata.id;
                                  }),
          "SegSat source events should be sequence-owned roots rather than children of synthetic tracks");
-  const PerformanceSequence unprepared = SequenceVm(LoopPolicy::PlayOnce).render(sequence.program);
+  const PerformanceSequence unprepared = SequenceVm().render(sequence.program);
   expect(std::ranges::any_of(unprepared.sourceSpans, [](const SourcePlaybackSpan& span) { return span.channel == 3; }),
          "SegSat playback spans should retain each event's source channel");
   const auto* sourceNote = firstNote(unprepared);
@@ -360,8 +360,8 @@ void segSatCollectionBindingSuppliesVlTablesToSequence() {
          "merging the tempo track should preserve the note's source command");
 
   const CollectionPlayback playback =
-      session.preparePlayback(collection.id, PlaybackRequest{.sequence = {.sequenceLoops = 0}});
-  const auto performance = renderTestCollection(snapshot, collection.id, {.sequenceLoops = 0});
+      session.preparePlayback(collection.id, PlaybackRequest{.sequence = {.extraRepeats = 0}});
+  const auto performance = renderTestCollection(snapshot, collection.id, {.extraRepeats = 0});
   expect(orderedPerformanceEvents<TempoPerformanceEvent>(performance).size() == 1,
          "normal-stream controller IDs should not replace commands from the separate tempo stream");
   const auto* preparedNote = firstNote(performance);
@@ -499,8 +499,8 @@ void segSatRuntimeMapSelectsBankInsideAnotherSampleSpan() {
          "runtime bank zero should remain discoverable inside an earlier bank's sample span");
 
   const CollectionPlayback playback =
-      session.preparePlayback(collection.id, PlaybackRequest{.sequence = {.sequenceLoops = 0}});
-  const auto performance = renderTestCollection(snapshot, collection.id, {.sequenceLoops = 0});
+      session.preparePlayback(collection.id, PlaybackRequest{.sequence = {.extraRepeats = 0}});
+  const auto performance = renderTestCollection(snapshot, collection.id, {.extraRepeats = 0});
   const auto* note = firstNote(performance);
   const SegSatVlTable identity{
       .rate0 = 2,
@@ -532,8 +532,8 @@ void segSatMultiBankPlaybackUsesTheActiveBanksVlTable() {
   expect(snapshot.collections().size() == 1 && snapshot.collections().front().members().soundBanks.size() == 2,
          "a two-bank SegSat sequence should attach both runtime-mapped instrument sets");
   const CollectionPlayback playback =
-      session.preparePlayback(snapshot.collections().front().id, PlaybackRequest{.sequence = {.sequenceLoops = 0}});
-  const auto performance = renderTestCollection(snapshot, snapshot.collections().front().id, {.sequenceLoops = 0});
+      session.preparePlayback(snapshot.collections().front().id, PlaybackRequest{.sequence = {.extraRepeats = 0}});
+  const auto performance = renderTestCollection(snapshot, snapshot.collections().front().id, {.extraRepeats = 0});
 
   std::vector<std::pair<u8, const NotePerformanceEvent*>> notes;
   u8 selectedBank = 0;
@@ -729,7 +729,7 @@ void segSatCollectionBindingUsesRetainedVelocityBanksFromSeparateSources() {
          "SegSat binding should preserve the identity, order, and contents of foreign collection members");
 
   const auto rendering =
-      renderCollection(*binding.collection, SequenceRenderOptions{.loopPolicy = LoopPolicy::PlayOnce});
+      renderCollection(*binding.collection, {.extraRepeats = 1});
   expect(rendering.diagnostics.empty() && rendering.performance,
          "the manually ordered SegSat collection should render after binding");
   const auto& performance = *rendering.performance;
@@ -850,8 +850,8 @@ void segSatPreservesLoopMarkersWhenTheDestinationIsAController() {
     const auto& instrument = velocityBank->instruments.front();
     const auto& region = instrument.regions.front();
     const auto playback = session.preparePlayback(
-        collection.id, PlaybackRequest{.sequence = {.loopPolicy = LoopPolicy::Preserve}});
-    const auto performance = renderTestCollection(snapshot, collection.id, {.loopPolicy = LoopPolicy::Preserve});
+        collection.id, PlaybackRequest{.sequence = {.loopPolicy = LoopPolicy::PreserveMarkers}});
+    const auto performance = renderTestCollection(snapshot, collection.id, {.loopPolicy = LoopPolicy::PreserveMarkers});
     expect(playback.playable() && performance.tracks.size() == 16,
            "controller-destination loops should retain sixteen playable Saturn channels");
     for (size_t channel = 0; channel < performance.tracks.size(); ++channel) {

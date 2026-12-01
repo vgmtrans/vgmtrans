@@ -397,7 +397,7 @@ void mameNestedArchiveUsesItsLogicalMemberName(bool outerDecoy) {
     }();
     expect(binding.collection.has_value() && binding.diagnostics.empty(),
            "Native inputs must remain preparable after the archive Session and source values die");
-    auto rendering = renderCollection(*binding.collection, {.loopPolicy = LoopPolicy::PlayOnce});
+    auto rendering = renderCollection(*binding.collection, {.loopPolicy = LoopPolicy::RepeatCount});
     expect(rendering.performance.has_value() && rendering.diagnostics.empty(),
            "Native playback must retain the nested source after its input owners die");
     return std::move(*rendering.performance);
@@ -458,7 +458,7 @@ void konamiArcadeModuleBuildsSequencesSynthAndCollections() {
              *instruments->instruments[1].regions[0].envelope.releaseSeconds == 0.0,
          "KonamiArcade instruments should remain practical outside their source sequence");
 
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(sequence->program);
+  const PerformanceSequence performance = SequenceVm().render(sequence->program);
   expect(performance.diagnostics.empty() && performance.tracks.size() == 1 && performance.tracks[0].endTick == 37,
          "KonamiArcade playback should execute loops and retain MysticWarrior command alignment");
   const SequenceModulationProfile modulationProfile = analyzeSequenceModulation(performance);
@@ -689,7 +689,7 @@ void konamiArcadeGxLfosMatchDriverState() {
   expect(diagnostics.empty() && program.tracks.size() == 1 && program.tracks[0].commands.size() == 11,
          "GX LFO commands should decode into typed sequence commands");
 
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   expect(performance.diagnostics.empty() && performance.tracks.size() == 1,
          "GX LFO playback should render without diagnostics");
 
@@ -783,7 +783,7 @@ void konamiArcadeGxDriverQuirksRemainRepresented() {
   expect(diagnostics.empty() && program.tracks.size() == 1 && program.tracks[0].commands.size() == 21,
          "valid GX state and DSP commands should not truncate sequence decoding");
 
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   expect(performance.diagnostics.empty() && performance.tracks.size() == 1,
          "GX driver-state commands should render without diagnostics");
   const auto slide = std::ranges::find_if(performance.tracks[0].automations, [](const auto& automation) {
@@ -873,7 +873,7 @@ void konamiArcadeExpressionPersistsThroughSoftwareRelease() {
 
   const SequenceProgram program = decodeKonamiArcadeSequence(ByteReader(fixture.source.id, fixture.bytes), *layout,
                                                              layout->sequences[0], AssetId{1}, nullptr, &diagnostics);
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   expect(diagnostics.empty() && performance.diagnostics.empty() && performance.tracks.size() == 1,
          "MysticWarrior expression-release fixture should render without diagnostics");
 
@@ -915,7 +915,7 @@ void konamiArcadeZeroReleaseUsesHardwareVoiceLifetime() {
   const SequenceProgram mysticProgram =
       decodeKonamiArcadeSequence(ByteReader(mysticFixture.source.id, mysticFixture.bytes), *mysticLayout,
                                  mysticLayout->sequences[0], AssetId{1}, nullptr, &diagnostics);
-  const PerformanceSequence mystic = SequenceVm(LoopPolicy::PlayOnce).render(mysticProgram);
+  const PerformanceSequence mystic = SequenceVm().render(mysticProgram);
   expect(diagnostics.empty() && mystic.diagnostics.empty() && mystic.tracks.size() == 1,
          "MysticWarrior zero-release fixture should render without diagnostics");
 
@@ -979,7 +979,7 @@ void konamiArcadeZeroReleaseUsesHardwareVoiceLifetime() {
   diagnostics.clear();
   const SequenceProgram gxProgram = decodeKonamiArcadeSequence(ByteReader(gxSource.id, gxBytes), gxLayout,
                                                                gxSequenceLayout, AssetId{2}, nullptr, &diagnostics);
-  const PerformanceSequence gx = SequenceVm(LoopPolicy::PlayOnce).render(gxProgram);
+  const PerformanceSequence gx = SequenceVm().render(gxProgram);
   expect(diagnostics.empty() && gx.diagnostics.empty() && gx.tracks.size() == 1,
          "GX zero-release fixture should render without diagnostics");
 
@@ -1047,7 +1047,7 @@ void konamiArcadeTempoSlidesAreCanceledAcrossTracks() {
   std::vector<Diagnostic> diagnostics;
   const SequenceProgram program = decodeKonamiArcadeSequence(ByteReader(source.id, bytes), layout, sequenceLayout,
                                                              AssetId{1}, nullptr, &diagnostics);
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   expect(diagnostics.empty() && performance.diagnostics.empty() && performance.tracks.size() == 2,
          "the cross-track tempo-slide fixture should render without diagnostics");
 
@@ -1098,7 +1098,7 @@ void konamiArcadeMysticDrumPitchSlidesUseTablePitch() {
 
   const SequenceProgram program = decodeKonamiArcadeSequence(ByteReader(fixture.source.id, fixture.bytes), *layout,
                                                              layout->sequences[0], AssetId{1}, nullptr, &diagnostics);
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   expect(diagnostics.empty() && performance.diagnostics.empty() && performance.tracks.size() == 1,
          "MysticWarrior drum-slide fixture should render without diagnostics");
 

@@ -50,7 +50,7 @@ inline int scanValueFormatArchive(const std::filesystem::path& path, const Value
       continue;
     }
     sequences.push_back(metadata(asset).id);
-    const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(sequence->program);
+    const PerformanceSequence performance = SequenceVm({.extraRepeats = 0}).render(sequence->program);
     renderFailures += performance.tracks.empty() || !performance.diagnostics.empty();
   }
 

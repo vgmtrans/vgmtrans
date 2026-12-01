@@ -91,7 +91,7 @@ Layout directArcusLayout(std::vector<u16> streams) {
 PerformanceSequence render(const Layout& layout, std::vector<u8> bytes) {
   const ByteReader reader(SourceId{170}, bytes);
   SequenceProgram parsed = decodeSequence(reader, layout, AssetId{170});
-  return SequenceVm(LoopPolicy::PlayOnce).render(parsed);
+  return SequenceVm().render(parsed);
 }
 
 std::vector<u8> lateScannerFixture() {

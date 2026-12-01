@@ -20,9 +20,9 @@ using namespace vgmtrans::core;
 
 namespace {
 
-void exportRequestSequenceLoopsAffectMidiLowering() {
-  expect(ExportRequest{}.sequence.sequenceLoops == 1,
-         "the user-facing export request should default to one sequence loop");
+void exportRequestExtraRepeatsAffectMidiLowering() {
+  expect(ExportRequest{}.sequence.extraRepeats == 1,
+         "export should default to one extra repeat");
   expect(ExportRequest{}.modulationConversion == ModulationConversionPolicy::SynthModulators,
          "collection export should default to native synth modulation");
   expect(PlaybackRequest{}.modulationConversion == ModulationConversionPolicy::SynthModulators,
@@ -76,17 +76,13 @@ void exportRequestSequenceLoopsAffectMidiLowering() {
   const auto artifacts = exportCollection(project, sources, CollectionId{0},
                                           ExportRequest{
                                               .kinds = {ExportKind::Midi},
-                                              .sequence =
-                                                  {
-                                                      .loopPolicy = LoopPolicy::PlayOnce,
-                                                      .sequenceLoops = 2,
-                                                  },
+                                              .sequence = {.extraRepeats = 2},
                                           });
 
   expect(artifacts.size() == 1 && artifacts[0].diagnostics.empty(),
-         "MIDI export with configured sequence loops should produce one clean artifact");
+         "MIDI export with extra repeats should produce one clean artifact");
   const auto noteOnCount = std::ranges::count(artifacts[0].bytes, static_cast<u8>(0x90));
-  expect(noteOnCount == 3, "ExportRequest sequenceLoops should replay the loop before MIDI rendering");
+  expect(noteOnCount == 3, "two extra repeats should play the loop three times");
 }
 
 void standaloneSequenceExportDoesNotRequireACollection() {
@@ -144,6 +140,6 @@ void standaloneSequenceExportDoesNotRequireACollection() {
 }  // namespace
 
 void runValueSequenceExportTests() {
-  exportRequestSequenceLoopsAffectMidiLowering();
+  exportRequestExtraRepeatsAffectMidiLowering();
   standaloneSequenceExportDoesNotRequireACollection();
 }

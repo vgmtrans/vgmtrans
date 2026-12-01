@@ -1258,7 +1258,7 @@ SequenceParse decodeSequence(RetainedSource source, const Layout& layout, AssetI
     program.behavior.initialStereoBalance = StereoBalance{.leftGain = center, .rightGain = center};
   }
   ReferencedInstruments references = analyzeCompiledProgram<ProgramState>(
-      program, &ProgramState::references, diagnostics, SequenceVmOptions{.loopPolicy = LoopPolicy::PlayOnce});
+      program, &ProgramState::references, diagnostics);
   return SequenceParse{.program = std::move(program), .references = std::move(references)};
 }
 

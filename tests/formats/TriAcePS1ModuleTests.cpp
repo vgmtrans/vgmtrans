@@ -178,7 +178,7 @@ void triAcePs1SequenceExecutesAuditedDriverFeatures() {
   expect(!readTriAcePs1SequenceLayout(ByteReader(SourceId{91}, invalidHeader), 0),
          "TriAcePS1 detection should reject a mismatched track-table locator");
   const SequenceProgram program = parseTriAcePs1Sequence(reader, AssetId{91}, *layout);
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   expect(performance.diagnostics.empty(), "audited TriAcePS1 fixture should render without diagnostics");
   const PerformanceTrack& track = performance.tracks.front();
   const auto notes = eventsOfType<NotePerformanceEvent>(track);
@@ -260,7 +260,7 @@ void triAcePs1SequenceRendersHarmonyCompanionTrack() {
   const auto harmonyLayout = readTriAcePs1SequenceLayout(harmonyReader, 0);
   expect(harmonyLayout.has_value(), "TriAcePS1 harmony fixture should have a valid layout");
   const PerformanceSequence harmony =
-      SequenceVm(LoopPolicy::PlayOnce).render(parseTriAcePs1Sequence(harmonyReader, AssetId{93}, *harmonyLayout));
+      SequenceVm().render(parseTriAcePs1Sequence(harmonyReader, AssetId{93}, *harmonyLayout));
   expect(harmony.tracks.size() == 2, "harmony should render on one companion performance track");
   const auto sourceNotes = eventsOfType<NotePerformanceEvent>(harmony.tracks[0]);
   const auto harmonyNotes = eventsOfType<NotePerformanceEvent>(harmony.tracks[1]);
@@ -295,11 +295,7 @@ void triAcePs1SequenceTreatsZeroRepeatAsPracticalLoop() {
   const auto loopingLayout = readTriAcePs1SequenceLayout(loopingReader, 0);
   expect(loopingLayout.has_value(), "TriAcePS1 loop fixture should have a valid layout");
   const SequenceProgram loopingProgram = parseTriAcePs1Sequence(loopingReader, AssetId{92}, *loopingLayout);
-  const PerformanceSequence looped = SequenceVm(SequenceVmOptions{
-                                                    .loopPolicy = LoopPolicy::PlayOnce,
-                                                    .sequenceLoops = 1,
-                                                })
-                                         .render(loopingProgram);
+  const PerformanceSequence looped = SequenceVm({.extraRepeats = 1}).render(loopingProgram);
   expect(looped.diagnostics.empty(), "TriAcePS1 practical loop should render without diagnostics");
   expect(eventsOfType<NotePerformanceEvent>(looped.tracks.front()).size() == 2,
          "a zero repeat count should follow the requested sequence loop policy");

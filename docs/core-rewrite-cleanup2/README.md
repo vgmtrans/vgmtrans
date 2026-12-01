@@ -104,7 +104,8 @@ VM stream executors live directly in reserved storage. Visit detection uses the
 existing visited-state map; automation identities come from append positions;
 output-channel count comes from the allocation traversal. Playlist replay retains
 its existing visit entry with a map node rather than copying its repeat-state key.
-`LoopPolicy` has the two actual choices, `PlayOnce` and `Preserve`.
+`LoopPolicy::RepeatCount` plays an infinite loop once plus `extraRepeats` (zero
+by default in the VM, one in exports). `PreserveMarkers` marks the loop boundaries.
 
 State construction uses the existing program and the smaller track context.
 `void` represents absent song state instead of `EmptyCompiledProgramState`.
@@ -229,7 +230,7 @@ performance/exception guarantees.
 | `StreamStateContext` / empty song-state placeholder | SequenceProgram / `void` song state. |
 | Curve variant, `ValueQuantization`, `Tuning` | Optional samples, `sourceLevels`, `pitchCents`. |
 | `SequenceFixedPointAutomation<s32, 8>` | `SequenceFixedPointAutomation`. |
-| `LoopPolicy::Default` | `LoopPolicy::PlayOnce`; Preserve remains explicit. |
+| `LoopPolicy::Default` | `LoopPolicy::RepeatCount` by default, `PreserveMarkers` on request. |
 | `ValueFormatOptions` | Optional MAME database path passed to `registerValueFormats`. |
 | `SequenceExportRequest` alias | `SequenceRenderOptions`. |
 | Export-layer preparation header | `value/model/AssetPreparation.h`. |

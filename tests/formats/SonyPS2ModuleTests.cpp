@@ -663,7 +663,7 @@ void realTriplet(const std::filesystem::path& sq, const std::filesystem::path& h
   }
   expect(bound.collection.has_value(), "real SQ/HD/BD triplet should bind");
   const auto rendered = renderCollection(*bound.collection,
-                                         SequenceRenderOptions{.loopPolicy = LoopPolicy::PlayOnce, .sequenceLoops = 0});
+                                         SequenceRenderOptions{.extraRepeats = 0});
   expect(rendered.performance && countEvents<NotePerformanceEvent>(*rendered.performance) != 0,
          "real SonyPS2 sequence should render notes");
   std::cout << sq.filename().string() << ": " << bound.collection->soundBanks().front().instruments.size()
@@ -714,7 +714,7 @@ void realArchive(const std::filesystem::path& path) {
   expect(bound.collection && bound.collection->soundBanks().size() == 1 && bound.collection->samplePools().size() == 1,
          "the g01 SQ, HD, and BD members should resolve into one complete collection");
   const auto rendered = renderCollection(*bound.collection,
-                                         SequenceRenderOptions{.loopPolicy = LoopPolicy::PlayOnce, .sequenceLoops = 0});
+                                         SequenceRenderOptions{.extraRepeats = 0});
   expect(rendered.performance && countEvents<NotePerformanceEvent>(*rendered.performance) != 0,
          "the resolved g01 collection should render notes");
   if (g01Opening) {
@@ -770,7 +770,7 @@ void realArchive(const std::filesystem::path& path) {
   }
   const auto playback =
       session.preparePlayback(sonyCollections.front()->id,
-                              PlaybackRequest{.sequence = {.loopPolicy = LoopPolicy::PlayOnce, .sequenceLoops = 0}});
+                              PlaybackRequest{.sequence = {.extraRepeats = 0}});
   expect(playback.playable(), "the resolved g01 collection should produce playable MIDI and synth data");
   std::cout << path.filename().string() << ": one collection, "
             << countEvents<NotePerformanceEvent>(*rendered.performance) << " notes\n";

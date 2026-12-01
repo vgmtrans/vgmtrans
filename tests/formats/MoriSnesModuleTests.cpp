@@ -179,7 +179,7 @@ PerformanceSequence render(std::vector<u8> bytes, Version version = Version::Gok
     program.tracks.push_back(decodeSourceTrack(reader, layout, index, starts[index]));
   }
   bytes = std::vector<u8>{};  // Playback must be independent of the borrowed decode buffer.
-  return SequenceVm(LoopPolicy::PlayOnce).render(program);
+  return SequenceVm().render(program);
 }
 
 SessionSnapshot scan(std::vector<u8> bytes) {
@@ -414,7 +414,7 @@ void shienDialectUsesItsDriverTimingAndPointers() {
              std::abs(region->modulation.vibrato->rateHertz.minimum - 1.0 / (2 * 0.0075)) < 0.000001,
          "Shien's absolute percussion pointers and 7.5 ms voice-script modulation clock should produce its bank");
 
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(sequence->program);
+  const PerformanceSequence performance = SequenceVm().render(sequence->program);
   const PerformanceTrack& track = performance.tracks.front();
   const auto tempos = eventsOfType<TempoPerformanceEvent>(track);
   const auto masters = eventsOfType<MasterLevelPerformanceEvent>(track);
@@ -519,7 +519,7 @@ void loopingVoicePreludeRemainsSeparateFromItsVibratoCycle() {
                         ", rate=" + std::to_string(region->modulation.vibrato->rateHertz.minimum) + ")"
                   : std::string{" (missing vibrato)"}));
 
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(sequence->program);
+  const PerformanceSequence performance = SequenceVm().render(sequence->program);
   const PerformanceTrack& track = performance.tracks.front();
   const auto notes = eventsOfType<NotePerformanceEvent>(track);
   const auto bends = eventsOfType<PitchBendPerformanceEvent>(track);
@@ -702,7 +702,7 @@ void liveSongSelectionAndHardwareSoundEffectsAreRecovered() {
          "the last hardware-only command should recover its direct voice script after source tracks end");
   SequenceParse parsed = decodeSequence(RetainedSource::copyOf(reader), *sfxLayout, AssetId{400});
   sfx = std::vector<u8>{};
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(parsed.program);
+  const PerformanceSequence performance = SequenceVm().render(parsed.program);
   const auto notes = eventsOfType<NotePerformanceEvent>(performance.tracks.front());
   const auto instruments = eventsOfType<InstrumentPerformanceEvent>(performance.tracks.front());
   const auto expressions = eventsOfType<ExpressionPerformanceEvent>(performance.tracks.front());

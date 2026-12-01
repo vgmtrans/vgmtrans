@@ -62,7 +62,7 @@ TrackProgram decodeTrack(const std::vector<u8>& bytes, AkaoSnesProfile profile, 
 }
 
 PerformanceSequence renderTracks(AkaoSnesProfile profile, std::vector<TrackProgram> tracks,
-                                 SequenceVmOptions options = SequenceVmOptions{.loopPolicy = LoopPolicy::PlayOnce},
+                                 SequenceVmOptions options = {},
                                  std::optional<AkaoSnesV1VolumeEnvelopes> driverData = std::nullopt) {
   const auto& config = akaoSnesSequenceConfig();
   const SequenceProgram program{
@@ -216,7 +216,7 @@ void akaoSnesModuleDiscoversSequenceInstrumentsAndSamples() {
   expect(sequence->program.tracks.size() == 1, "null V1 track pointers should be skipped");
 
   expect(sequence->program.runtime.valid(), "scanned AkaoSnes sequence should retain its runtime");
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(sequence->program);
+  const PerformanceSequence performance = SequenceVm().render(sequence->program);
   expect(performance.diagnostics.empty(), "AkaoSnes performance render should not report diagnostics");
   expect(!performance.tracks.empty(), "AkaoSnes performance should contain a track");
   const bool hasNote = std::ranges::any_of(performance.tracks[0].events, [](const PerformanceEvent& event) {
@@ -922,7 +922,7 @@ void akaoSnesCompilerCursorCoversLoopsAndCpuBranches() {
   finite[start + 2] = 0x0d;
   finite[start + 3] = 0xe3;
   finite[start + 4] = 0xec;
-  expect(renderedNotes(finite, SequenceVmOptions{.loopPolicy = LoopPolicy::PlayOnce}) == 3,
+  expect(renderedNotes(finite, {}) == 3,
          "a finite AkaoSnes loop count should include the initial play and both repeats");
 
   std::vector<u8> nested(0x40, 0xec);
@@ -934,7 +934,7 @@ void akaoSnesCompilerCursorCoversLoopsAndCpuBranches() {
   nested[start + 5] = 0xe3;
   nested[start + 6] = 0xe3;
   nested[start + 7] = 0xec;
-  expect(renderedNotes(nested, SequenceVmOptions{.loopPolicy = LoopPolicy::PlayOnce}) == 4,
+  expect(renderedNotes(nested, {}) == 4,
          "nested AkaoSnes loop slots should retain independent repeat counters");
 
   std::vector<u8> infinite(0x40, 0xec);
@@ -943,8 +943,7 @@ void akaoSnesCompilerCursorCoversLoopsAndCpuBranches() {
   infinite[start + 2] = 0x0d;
   infinite[start + 3] = 0xe3;
   infinite[start + 4] = 0xec;
-  expect(renderedNotes(infinite, SequenceVmOptions{.loopPolicy = LoopPolicy::PlayOnce}) == 1 &&
-             renderedNotes(infinite, SequenceVmOptions{.loopPolicy = LoopPolicy::PlayOnce, .sequenceLoops = 2}) == 3,
+  expect(renderedNotes(infinite, {}) == 1 && renderedNotes(infinite, {.extraRepeats = 2}) == 3,
          "declared infinite AkaoSnes loops should honor play-once and requested loop counts");
 
   std::vector<u8> broken(0x40, 0xec);
@@ -957,7 +956,7 @@ void akaoSnesCompilerCursorCoversLoopsAndCpuBranches() {
   broken[start + 7] = 0x0d;
   broken[start + 8] = 0xe3;
   broken[start + 9] = 0xec;
-  expect(renderedNotes(broken, SequenceVmOptions{.loopPolicy = LoopPolicy::PlayOnce}) == 1,
+  expect(renderedNotes(broken, {}) == 1,
          "a matching AkaoSnes loop break should leave the current loop at its effective destination");
 
   std::vector<u8> cpuBranch(0x40, 0xec);
@@ -1179,7 +1178,7 @@ void akaoSnesV4TieExtendsShortenedPreviousNote() {
       .tracks = {track},
   };
 
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   expect(performance.diagnostics.empty(), "AkaoSnes V4 tie fixture should render without diagnostics");
 
   const MidiSequence midi = renderTestMidi(performance);

@@ -128,7 +128,7 @@ void suzukiPs1DynamicAdsrUsesAuditedDriverCommands() {
   expect(c1 != track.commands.end() && c1->range.size == 4 && c3 != track.commands.end() && c3->range.size == 2,
          "audited C1 and C3 operand lengths should keep the stream synchronized");
 
-  const PerformanceSequence performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const PerformanceSequence performance = SequenceVm().render(program);
   expect(performance.diagnostics.empty(), "SuzukiPS1 ADSR fixture should render without diagnostics");
   const auto envelopes = eventsOfType<EnvelopePerformanceEvent>(performance.tracks.front());
   expect(envelopes.size() == 12,
@@ -157,7 +157,7 @@ void suzukiPs1RepeatsRestoreTheirSavedOctaves() {
   const auto layout = readSuzukiPs1SequenceLayout(reader, 0);
   expect(layout.has_value(), "repeat fixture should have a valid sequence layout");
   const auto program = parseSuzukiPs1Sequence(reader, AssetId{72}, *layout, {});
-  const auto performance = SequenceVm(LoopPolicy::PlayOnce).render(program);
+  const auto performance = SequenceVm().render(program);
   expect(performance.diagnostics.empty(), "finite repeats should render without diagnostics");
   const auto notes = eventsOfType<NotePerformanceEvent>(performance.tracks.at(0));
   const std::vector<double> expectedKeys{36, 36, 0, 0, 0, 24};
@@ -190,7 +190,7 @@ void suzukiPs1ModuleBuildsFractionallyTunedWdsSynth() {
   expect(region.envelope == psxSpuEnvelope(composePsxAdsr1(1, 0x70, 8, 8), composePsxAdsr2(1, 1, 0x40, 1, 0x10)),
          "DWDS mode bytes should feed the exact native PSX ADSR conversion");
   const auto* sequence = snapshot.asset<SequenceProgramAsset>(*collection.selection.sequence);
-  const auto performance = SequenceVm(LoopPolicy::PlayOnce).render(sequence->program);
+  const auto performance = SequenceVm().render(sequence->program);
   const auto envelopes = eventsOfType<EnvelopePerformanceEvent>(performance.tracks.front());
   expect(
       envelopes.size() == 2 && envelopes.back()->update.values ==
