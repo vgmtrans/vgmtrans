@@ -8,6 +8,7 @@
 #include "../TestSupport.h"
 #include "ValueFormatTestSupport.h"
 
+#include "value/export/Export.h"
 #include "value/formats/MoriSnes/MoriSnes.h"
 #include "value/sequence/SequenceVm.h"
 #include "value/session/Session.h"
@@ -391,6 +392,33 @@ void scannerBuildsScriptedSynthModulation() {
              ")");
 }
 
+void inspectorSeeksInMidiTicks() {
+  auto bytes = DriverFixture().data();
+  bytes[0x1407] = 0x81;  // Replace the loop with a second note, four driver ticks after the first.
+  bytes[0x1408] = 0xd0;  // Track end consumes no driver time.
+  Session session;
+  session.registerFormat(module());
+  const auto source = session.addSource(SourceFile{.name = "MoriSnes seek.aram"}, std::move(bytes));
+  session.scanPendingSources();
+  const auto snapshot = session.snapshot();
+  const auto* collection = firstCollection(snapshot);
+  expect(collection != nullptr, "the Mori seek fixture should produce a collection");
+  const auto playback = session.preparePlayback(collection->id, {});
+  expect(playback.playable() && playback.timeline && playback.midi.size() >= 14 &&
+             playback.midi[12] == 0 && playback.midi[13] == 96,
+         "Mori playback should use 96 MIDI ticks per quarter note");
+
+  const auto note = commandAnnotationAt(snapshot.sourceMap(), source, 0x1407).id;
+  const auto end = commandAnnotationAt(snapshot.sourceMap(), source, 0x1408).id;
+  expect(playback.timeline->firstTickFor(note) == 8 && playback.timeline->firstTickFor(end) == 16,
+         "the inspector should seek to the second Mori note at MIDI tick 8 and track end at tick 16");
+  const auto endHighlightsAt = [&](u64 tick) {
+    return std::ranges::count(playback.timeline->overlapping(tick, tick), end, &SourcePlaybackSpan::annotation);
+  };
+  expect(endHighlightsAt(16) == 1 && endHighlightsAt(17) == 0,
+         "a point highlight should last one MIDI tick when both source endpoints round to the same tick");
+}
+
 void shienDialectUsesItsDriverTimingAndPointers() {
   const DriverFixture fixture = DriverFixture::shien();
   const auto layout = findLayout(ByteReader(SourceId{305}, fixture.data()));
@@ -729,6 +757,7 @@ void runMoriSnesModuleTests() {
   fixedClockModeUsesTimerDurations();
   sourceVoiceScriptChangesFutureReleaseBehavior();
   scannerBuildsScriptedSynthModulation();
+  inspectorSeeksInMidiTicks();
   shinNekketsuMixerSelectsItsPhysicalClock();
   cbCharaUsesTheEarlySparseDialect();
   shienDialectUsesItsDriverTimingAndPointers();

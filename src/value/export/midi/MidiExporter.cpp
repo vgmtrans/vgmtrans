@@ -17,6 +17,18 @@
 
 namespace vgmtrans::core {
 
+u64 midiTick(Timebase timebase, u64 tick) noexcept {
+  const u64 source = std::max<u32>(timebase.ppqn, 1);
+  const u64 target = std::max<u32>(timebase.midiDivision(), 1);
+  if (source == target) return tick;
+  const u64 whole = tick / source;
+  const u64 fraction = ((tick % source) * target + source / 2) / source;
+  if (whole > std::numeric_limits<u64>::max() / target) {
+    return std::numeric_limits<u64>::max();
+  }
+  return addTicks(whole * target, fraction);
+}
+
 namespace {
 
 struct MidiMessage {
@@ -83,17 +95,6 @@ void addChannelMessage(std::vector<MidiMessage>& messages, u64 tick, int priorit
       return;
     }
   }
-}
-
-[[nodiscard]] u64 midiTick(Timebase timebase, u64 tick) {
-  const u64 source = std::max<u32>(timebase.ppqn, 1);
-  const u64 target = std::max<u32>(timebase.midiDivision(), 1);
-  const u64 whole = tick / source;
-  const u64 fraction = ((tick % source) * target + source / 2) / source;
-  if (whole > std::numeric_limits<u64>::max() / target) {
-    return std::numeric_limits<u64>::max();
-  }
-  return addTicks(whole * target, fraction);
 }
 
 void addEventMessages(std::vector<MidiMessage>& messages, const MidiEvent& event, Timebase timebase, u64& endTick) {

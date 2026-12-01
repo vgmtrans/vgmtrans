@@ -984,7 +984,7 @@ void playbackTimelineFindsOverlapsInExecutionOrder() {
       {.annotation = SourceAnnotationId{2}, .beginTick = 4, .endTick = 5},
       {.annotation = SourceAnnotationId{1}, .channel = 3, .beginTick = 18, .endTick = 22},
   };
-  const PlaybackTimeline timeline(spans);
+  const PlaybackTimeline timeline(PerformanceSequence{.sourceSpans = spans});
   for (u64 first = 0; first <= 23; ++first) {
     for (u64 last = first; last <= 23; ++last) {
       auto expected = spans | std::views::filter([=](const auto& span) {

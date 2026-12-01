@@ -19,8 +19,8 @@ namespace vgmtrans::core {
 
 class PlaybackTimeline {
 public:
-  // Spans arrive in VM execution order, with nondecreasing start ticks.
-  explicit PlaybackTimeline(std::vector<SourcePlaybackSpan> spans);
+  // Queries use MIDI playback ticks. Spans retain their original execution order.
+  explicit PlaybackTimeline(const PerformanceSequence& performance);
 
   // Both query ticks are inclusive. Each span's end tick is exclusive.
   [[nodiscard]] auto overlapping(u64 firstTick, u64 lastTick) const {

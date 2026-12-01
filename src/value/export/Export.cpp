@@ -477,7 +477,7 @@ CollectionPlayback prepareCollectionPlayback(const SessionSnapshot& snapshot, co
   playback.diagnostics.insert(playback.diagnostics.end(), std::make_move_iterator(soundFont.diagnostics.begin()),
                               std::make_move_iterator(soundFont.diagnostics.end()));
   if (performance && !performance->performance().sourceSpans.empty()) {
-    playback.timeline = std::make_shared<const PlaybackTimeline>(performance->performance().sourceSpans);
+    playback.timeline = std::make_shared<const PlaybackTimeline>(performance->performance());
   }
   return playback;
 }
