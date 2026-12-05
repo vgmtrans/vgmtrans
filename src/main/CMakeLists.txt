@@ -577,9 +577,6 @@ if(NOT HAS__FILE_NAME__ AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   target_compile_options(vgmtranscore PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:-fmacro-prefix-map=${PROJECT_SOURCE_DIR}/=>")
 endif()
 
-configure_file(${PROJECT_SOURCE_DIR}/bin/mame_roms.json mame_roms.json COPYONLY)
-target_compile_definitions(vgmtranscore PUBLIC "DEV_ENV_BUILD_TREE=\"${CMAKE_CURRENT_BINARY_DIR}\"")
-
 if(CMAKE_SYSTEM_NAME MATCHES "FreeBSD|OpenBSD|Linux")
   if(NOT VGMTRANS_DATA_DIR)
     if(IS_ABSOLUTE "${CMAKE_INSTALL_DATADIR}")

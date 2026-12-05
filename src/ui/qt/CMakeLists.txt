@@ -215,6 +215,12 @@ if(WIN32)
   )
 endif()
 
+# Likewise for the ROM list, which the macOS bundle already has
+if(NOT APPLE)
+  file(GENERATE OUTPUT "$<TARGET_FILE_DIR:vgmtrans>/mame_roms.json"
+       INPUT "${PROJECT_SOURCE_DIR}/bin/mame_roms.json")
+endif()
+
 # ~~~
 # Install & package
 # ~~~

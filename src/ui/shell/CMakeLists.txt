@@ -12,6 +12,10 @@ target_include_directories(vgmtrans-shell PUBLIC "${PROJECT_BINARY_DIR}/src")
 target_link_libraries(vgmtrans-shell PRIVATE vgmtranscore)
 target_compile_features(vgmtrans-shell PRIVATE cxx_std_20)
 
+# The ROM list needs to live next to the executable for development testing
+file(GENERATE OUTPUT "$<TARGET_FILE_DIR:vgmtrans-shell>/mame_roms.json"
+     INPUT "${PROJECT_SOURCE_DIR}/bin/mame_roms.json")
+
 if(INSTALL_SHELL)
   install(TARGETS vgmtrans-shell
           RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
