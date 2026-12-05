@@ -210,6 +210,15 @@ qt_add_resources(UI_RESOURCES
                  "${CMAKE_CURRENT_LIST_DIR}/resources/resources.qrc")
 target_sources(vgmtrans PRIVATE ${UI_RESOURCES})
 
+# Lets build-aux/compare-artifacts.py tell which object file and symbol an address belongs to
+if(MSVC)
+  target_link_options(vgmtrans PRIVATE
+    "$<$<CONFIG:Release>:LINKER:/MAP:${CMAKE_CURRENT_BINARY_DIR}/vgmtrans.map>")
+elseif(APPLE)
+  target_link_options(vgmtrans PRIVATE
+    "$<$<CONFIG:Release>:LINKER:-map,${CMAKE_CURRENT_BINARY_DIR}/vgmtrans.map>")
+endif()
+
 # DLLs need to live next to the main executable for development testing
 if(WIN32)
   add_custom_command(TARGET vgmtrans POST_BUILD
