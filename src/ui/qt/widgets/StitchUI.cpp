@@ -232,6 +232,10 @@ void configureActionButton(QPushButton* button, const QString& text, const QStri
   button->setIconSize(kActionIconSize);
 }
 
+}  // namespace
+
+namespace stitchui::detail {
+
 class StitchDragHandleWidget final : public QWidget {
 public:
   using QWidget::QWidget;
@@ -679,6 +683,12 @@ private:
   QToolButton* m_closeButton = nullptr;
   QPointer<QAbstractButton> m_toggleButton;
 };
+
+}  // namespace stitchui::detail
+
+namespace {
+
+using stitchui::detail::StitchExportBalloon;
 
 QPointer<StitchExportBalloon> g_stitchExportBalloon;
 

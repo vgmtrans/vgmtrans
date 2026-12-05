@@ -33,6 +33,9 @@ const QIcon &VGMCollIcon() {
   static QIcon icon(":/icons/collection.svg");
   return icon;
 }
+}  // namespace
+
+namespace vgmcollview::detail {
 
 class VGMCollTreeDelegate final : public FixedHeightListDelegate {
 public:
@@ -71,7 +74,8 @@ public:
     painter->restore();
   }
 };
-}
+
+}  // namespace vgmcollview::detail
 
 VGMCollViewModel::VGMCollViewModel(QObject *parent)
     : QAbstractListModel(parent), m_coll(nullptr) {
@@ -227,7 +231,7 @@ VGMCollView::VGMCollView(QWidget *parent) : QWidget(parent) {
   m_listview = new QListView(this);
   m_listview->setAttribute(Qt::WA_MacShowFocusRect, false);
   m_listview->setIconSize(QSize(16, 16));
-  m_listview->setItemDelegate(new VGMCollTreeDelegate(
+  m_listview->setItemDelegate(new vgmcollview::detail::VGMCollTreeDelegate(
       ItemViewDensity::listItemHeight(m_listview) + ItemViewDensity::listSpacing(m_listview), m_listview));
   m_listview->setContextMenuPolicy(Qt::CustomContextMenu);
   ItemViewDensity::apply(m_listview);

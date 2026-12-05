@@ -35,3 +35,16 @@ set(CMAKE_C_FLAGS_DEBUG_INIT "${CMAKE_C_FLAGS_INIT} -O0 -g")
 set(CMAKE_C_FLAGS_RELEASE_INIT "${CMAKE_C_FLAGS_INIT} -O3 -DNDEBUG")
 set(CMAKE_CXX_FLAGS_DEBUG_INIT "${CMAKE_CXX_FLAGS_INIT} -O0 -g")
 set(CMAKE_CXX_FLAGS_RELEASE_INIT "${CMAKE_CXX_FLAGS_INIT} -O3 -DNDEBUG")
+
+# ~~~
+# Reproducible builds
+# ~~~
+
+# Keep the checkout path out of __FILE__. Debug info is left alone, debuggers need the real paths
+get_filename_component(REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+string(APPEND CMAKE_C_FLAGS_INIT " -fmacro-prefix-map=\"${REPO_ROOT}/=\"")
+string(APPEND CMAKE_CXX_FLAGS_INIT " -fmacro-prefix-map=\"${REPO_ROOT}/=\"")
+
+# Make build rpaths into the build tree relative to the binary. Installing edits the
+# build rpath out of the binary, but its length still affects the binary's layout
+set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)

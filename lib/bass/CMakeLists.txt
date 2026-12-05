@@ -6,6 +6,12 @@ else()
     set(LIBRARY_ARCH_LOCATION "")
 endif()
 
+# Link against copies in the build tree, so that build rpaths can be relative
+if(NOT APPLE AND NOT WIN32)
+    configure_file(${LIBRARY_ARCH_LOCATION}libbass.so libbass.so COPYONLY)
+    configure_file(${LIBRARY_ARCH_LOCATION}libbassmidi.so libbassmidi.so COPYONLY)
+endif()
+
 # BASS library
 add_library(BASS SHARED IMPORTED GLOBAL)
 target_include_directories(BASS INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -18,7 +24,7 @@ elseif(WIN32)
     set_target_properties(BASS PROPERTIES IMPORTED_LOCATION "${CMAKE_CURRENT_SOURCE_DIR}/bass.dll")
 else()
     set_target_properties(BASS PROPERTIES
-                                IMPORTED_LOCATION "${CMAKE_CURRENT_SOURCE_DIR}/${LIBRARY_ARCH_LOCATION}libbass.so"
+                                IMPORTED_LOCATION "${CMAKE_CURRENT_BINARY_DIR}/libbass.so"
                                 IMPORTED_NO_SONAME TRUE)
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/${LIBRARY_ARCH_LOCATION}libbass.so" TYPE LIB)
 endif()
@@ -37,7 +43,7 @@ elseif(WIN32)
     set_target_properties(BASSMIDI PROPERTIES IMPORTED_IMPLIB "${CMAKE_CURRENT_SOURCE_DIR}/bassmidi.lib")
     set_target_properties(BASSMIDI PROPERTIES IMPORTED_LOCATION "${CMAKE_CURRENT_SOURCE_DIR}/bassmidi.dll")
 else()
-    set_target_properties(BASSMIDI PROPERTIES IMPORTED_LOCATION "${CMAKE_CURRENT_SOURCE_DIR}/${LIBRARY_ARCH_LOCATION}libbassmidi.so"
+    set_target_properties(BASSMIDI PROPERTIES IMPORTED_LOCATION "${CMAKE_CURRENT_BINARY_DIR}/libbassmidi.so"
                                 IMPORTED_NO_SONAME TRUE)
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/${LIBRARY_ARCH_LOCATION}libbassmidi.so" TYPE LIB)
 endif()

@@ -28,14 +28,16 @@ if(GIT_FOUND)
 
   execute_process(
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-    COMMAND ${GIT_EXECUTABLE} rev-parse --short HEAD
-    OUTPUT_VARIABLE VCS_HASH
+    COMMAND ${GIT_EXECUTABLE} rev-parse HEAD
+    OUTPUT_VARIABLE VCS_HASH_COMPLETE
     OUTPUT_STRIP_TRAILING_WHITESPACE)
+  # The length of `rev-parse --short` depends on how much history was cloned
+  string(SUBSTRING "${VCS_HASH_COMPLETE}" 0 7 VCS_HASH)
 
   execute_process(
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-    COMMAND ${GIT_EXECUTABLE} rev-parse HEAD
-    OUTPUT_VARIABLE VCS_HASH_COMPLETE
+    COMMAND ${GIT_EXECUTABLE} log -1 --format=%cs
+    OUTPUT_VARIABLE VCS_DATE
     OUTPUT_STRIP_TRAILING_WHITESPACE)
 
   execute_process(
@@ -76,7 +78,10 @@ else()
   set(CHANGELOG_CURRENT_VERSION "Unreleased")
 endif()
 
-string(TIMESTAMP VCS_DATE "%Y-%m-%d")
+# Without git, this still honors SOURCE_DATE_EPOCH
+if(NOT VCS_DATE)
+  string(TIMESTAMP VCS_DATE "%Y-%m-%d" UTC)
+endif()
 
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake)
 set_property(

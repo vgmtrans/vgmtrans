@@ -31,6 +31,19 @@ void DBGVGMRoot::UI_log(LogItem* theLog) {
   }
 }
 
+void DBGVGMRoot::setExecutablePath(const std::filesystem::path& path) {
+  std::error_code ec;
+  m_executableDir = std::filesystem::weakly_canonical(path, ec).parent_path();
+}
+
+std::filesystem::path DBGVGMRoot::UI_getResourceDirPath() {
+  std::error_code ec;
+  if (std::filesystem::exists(m_executableDir / "mame_roms.json", ec)) {
+    return m_executableDir;
+  }
+  return VGMRoot::UI_getResourceDirPath();
+}
+
 std::filesystem::path DBGVGMRoot::UI_getSaveFilePath(const std::string& suggestedFilename,
                                                      const std::string& extension) {
   // For debug tool, mainly specialized dumps.
