@@ -51,3 +51,25 @@ set(CMAKE_CXX_FLAGS_RELEASE_INIT "${CMAKE_CXX_FLAGS_INIT} /O2 /Ob2 /DNDEBUG")
 set(CMAKE_EXE_LINKER_FLAGS_INIT "/MANIFEST:NO")
 set(CMAKE_EXE_LINKER_FLAGS_DEBUG_INIT "/MANIFEST:NO")
 set(CMAKE_EXE_LINKER_FLAGS_RELEASE_INIT "/MANIFEST:NO")
+
+# ~~~
+# Reproducible builds
+# ~~~
+
+# Replace PE/COFF timestamps with a content hash.
+# Release only, as incremental linking relies on the timestamps
+string(APPEND CMAKE_C_FLAGS_RELEASE_INIT " /Brepro")
+string(APPEND CMAKE_CXX_FLAGS_RELEASE_INIT " /Brepro")
+string(APPEND CMAKE_EXE_LINKER_FLAGS_RELEASE_INIT " /Brepro")
+
+# Keep the checkout path out of __FILE__
+get_filename_component(REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+if("$ENV{CXX}" MATCHES "clang-cl")
+  string(APPEND CMAKE_C_FLAGS_INIT " /clang:-fmacro-prefix-map=\"${REPO_ROOT}/=\"")
+  string(APPEND CMAKE_CXX_FLAGS_INIT " /clang:-fmacro-prefix-map=\"${REPO_ROOT}/=\"")
+else()
+  # cl.exe has no documented equivalent; this one is undocumented but long-standing
+  file(TO_NATIVE_PATH "${REPO_ROOT}" REPO_ROOT_NATIVE)
+  string(APPEND CMAKE_C_FLAGS_INIT " \"/d1trimfile:${REPO_ROOT_NATIVE}\"")
+  string(APPEND CMAKE_CXX_FLAGS_INIT " \"/d1trimfile:${REPO_ROOT_NATIVE}\"")
+endif()

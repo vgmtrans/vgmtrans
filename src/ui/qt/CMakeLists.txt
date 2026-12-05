@@ -34,6 +34,11 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Windows")
   set(GUI_TYPE WIN32)
 endif()
 
+# rcc embeds the modification time of every resource unless told otherwise.
+# SOURCE_DATE_EPOCH would take precedence, and Flatpak builds set it to the build time
+set_property(DIRECTORY PROPERTY RULE_LAUNCH_CUSTOM
+  "\"${CMAKE_COMMAND}\" -E env --unset=SOURCE_DATE_EPOCH QT_RCC_SOURCE_DATE_OVERRIDE=1")
+
 add_executable(vgmtrans ${GUI_TYPE})
 vgmtrans_enable_project_warnings(vgmtrans)
 target_sources(vgmtrans
@@ -295,15 +300,21 @@ if(CMAKE_SYSTEM_NAME MATCHES "Darwin")
     PROPERTIES MACOSX_PACKAGE_LOCATION Resources
   )
 
-  set_target_properties(vgmtrans PROPERTIES
-      INSTALL_RPATH "@executable_path/../Frameworks"
-      INSTALL_RPATH_USE_LINK_PATH TRUE
+  # BASS is part of the bundle, so the bundle works the same in the build tree and
+  # once installed. Linking with the install rpath also keeps an rpath into the
+  # source tree out of the binary: installing would edit it out, but its length
+  # would still affect the binary's layout
+  get_target_property(BASS_DYLIB BASS::BASS IMPORTED_LOCATION)
+  get_target_property(BASSMIDI_DYLIB BASS::MIDI IMPORTED_LOCATION)
+  target_sources(vgmtrans PRIVATE "${BASS_DYLIB}" "${BASSMIDI_DYLIB}")
+  set_source_files_properties("${BASS_DYLIB}" "${BASSMIDI_DYLIB}"
+    PROPERTIES MACOSX_PACKAGE_LOCATION Frameworks
   )
 
-  install(FILES
-          $<TARGET_FILE:BASS::BASS>
-          $<TARGET_FILE:BASS::MIDI>
-          DESTINATION "VGMTrans.app/Contents/Frameworks"
+  set_target_properties(vgmtrans PROPERTIES
+      BUILD_WITH_INSTALL_RPATH TRUE
+      INSTALL_RPATH "@executable_path/../Frameworks"
+      INSTALL_RPATH_USE_LINK_PATH TRUE
   )
 elseif(CMAKE_SYSTEM_NAME MATCHES "Windows")
   target_sources(vgmtrans
