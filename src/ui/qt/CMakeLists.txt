@@ -215,6 +215,15 @@ if(WIN32)
   )
 endif()
 
+# Likewise for the ROM list, which the macOS bundle already has
+if(NOT APPLE)
+  add_custom_command(TARGET vgmtrans POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${PROJECT_SOURCE_DIR}/bin/mame_roms.json"
+        $<TARGET_FILE_DIR:vgmtrans>
+  )
+endif()
+
 # ~~~
 # Install & package
 # ~~~

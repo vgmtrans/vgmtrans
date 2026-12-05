@@ -280,6 +280,10 @@ int main(int argc, char* argv[]) {
     return 0;
   }
 
+  if (argc > 0) {
+    dbgRoot.setExecutablePath(argv[0]);
+  }
+
   if (!dbgRoot.init()) {
     fmt::println(stderr, "Failed to init VGMRoot");
     return 1;
