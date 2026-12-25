@@ -521,7 +521,7 @@ void AkaoSeq::LoadEventMap()
     sub_event_map[0x1c] = EVENT_FE_1C; // Generally not implemented, but Vagrant Story uses this opcode (for a different operation from the former version?)
     sub_event_map[0x1d] = EVENT_USE_RESERVED_VOICES;
     sub_event_map[0x1e] = EVENT_USE_NO_RESERVED_VOICES;
-    sub_event_map[0x1f] = EVENT_UNIMPLEMENTED;
+    sub_event_map[0x1f] = EVENT_FE_1F_VAGRANT_STORY;
   }
 }
 
@@ -1567,6 +1567,12 @@ bool AkaoTrack::readEvent() {
       logUnknownEvent(beginOffset);
       break;
     }
+
+    case EVENT_FE_1F_VAGRANT_STORY:
+      // Ends the track if the game has requested it. Songs place this on barlines so that they can be cut there.
+      // VGMTrans ignores the request and plays on.
+      addGenericEvent(beginOffset, curOffset - beginOffset, "End Track If Requested", "", Type::Misc);
+      break;
 
     case EVENT_USE_RESERVED_VOICES:
       addGenericEvent(beginOffset, curOffset - beginOffset, "Use Reserved Voices", "", Type::Misc);
