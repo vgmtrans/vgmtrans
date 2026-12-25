@@ -58,8 +58,13 @@ bool AkaoSeq::isPossibleAkaoSeq(const RawFile *file, u32 offset) {
   }
 
   if (version >= AkaoPs1Version::VERSION_3_0) {
-    if (file->readWord(offset + 0x2C) != 0 || file->readWord(offset + 0x28) != 0)
+    if (file->readWord(offset + 0x2C) != 0)
       return false;
+    // 0x28 is another track mask. Most songs leave it empty, but some sequences in Chrono Cross
+    // (e.g. 312 Into a Time of Darkness) and Vagrant Story do not.
+    if ((file->readWord(offset + 0x28) & ~track_bits) != 0) {
+      return false;
+    }
     if (file->readWord(offset + 0x38) != 0 || file->readWord(offset + 0x3C) != 0)
       return false;
   }
