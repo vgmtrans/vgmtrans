@@ -1,0 +1,414 @@
+/*
+ * VGMTrans (c) 2002-2026
+ * Licensed under the zlib license,
+ * refer to the included LICENSE.txt file
+ */
+
+#include "value/export/synth/SynthExportData.h"
+
+#include "value/export/BinaryWriter.h"
+#include "value/export/ExportDiagnostics.h"
+#include "value/export/audio/WavExporter.h"
+#include "value/export/synth/ModulationScaling.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <limits>
+#include <optional>
+#include <stdexcept>
+#include <string_view>
+#include <utility>
+
+namespace vgmtrans::core {
+
+namespace {
+
+constexpr u16 kDlsConnSrcNone = 0;
+constexpr u16 kDlsConnSrcLfo = 0x0001;
+constexpr u16 kDlsConnSrcChannelPressure = 0x0008;
+constexpr u16 kDlsConnSrcVibrato = 0x0009;
+constexpr u16 kDlsConnSrcCc1 = 0x0081;
+constexpr u16 kDlsConnSrcCc91 = 0x00db;
+constexpr u16 kDlsConnSrcCc93 = 0x00dd;
+constexpr u16 kDlsConnDstAttenuation = 0x0001;
+constexpr u16 kDlsConnDstPitch = 0x0003;
+constexpr u16 kDlsConnDstPan = 0x0004;
+constexpr u16 kDlsConnDstLfoFrequency = 0x0104;
+constexpr u16 kDlsConnDstLfoStartDelay = 0x0105;
+constexpr u16 kDlsConnDstVibFrequency = 0x0114;
+constexpr u16 kDlsConnDstVibStartDelay = 0x0115;
+constexpr u16 kDlsConnDstEg1AttackTime = 0x0206;
+constexpr u16 kDlsConnDstEg1DecayTime = 0x0207;
+constexpr u16 kDlsConnDstEg1ReleaseTime = 0x0209;
+constexpr u16 kDlsConnDstEg1SustainLevel = 0x020a;
+constexpr u16 kDlsConnDstEg1HoldTime = 0x020c;
+constexpr u16 kDlsConnTrnNone = 0;
+constexpr s32 kDlsSustainLevelFullScale = 0x03e80000;
+constexpr double kDlsVolumeEnvelopeRangeDb = 96.0;
+
+using Chunk = RiffChunk;
+
+[[nodiscard]] Loop effectiveRegionLoop(const Region& region, const DecodedSynthSample& sample) {
+  Loop loop = region.loop.value_or(sample.decoded.loop);
+  if (loop.enabled && loop.length == 0) {
+    const auto channels = std::max<u16>(1, sample.decoded.channels);
+    const auto frameCount = static_cast<u32>(sample.decoded.pcm.size() / channels);
+    loop.length = loop.start < frameCount ? frameCount - loop.start : 0;
+  }
+  return loop;
+}
+
+struct DlsConnection {
+  // DLS articulation is a list of source/control/destination/scale connections. This is
+  // the DLS equivalent of SF2 generators and modulators.
+  u16 source = kDlsConnSrcNone;
+  u16 control = kDlsConnSrcNone;
+  u16 destination = 0;
+  s32 scale = 0;
+};
+
+[[nodiscard]] u8 clampU7(s32 value) {
+  return static_cast<u8>(std::clamp<s32>(value, 0, 127));
+}
+
+[[nodiscard]] s16 clampS16(s32 value) {
+  return static_cast<s16>(std::clamp<s32>(value, std::numeric_limits<s16>::min(), std::numeric_limits<s16>::max()));
+}
+
+[[nodiscard]] s32 clampS32(s64 value) {
+  return static_cast<s32>(std::clamp<s64>(value, std::numeric_limits<s32>::min(), std::numeric_limits<s32>::max()));
+}
+
+[[nodiscard]] s32 dls16Dot16Scale(s32 value) {
+  // DLS articulation scales are signed 16.16 fixed-point values.
+  return clampS32(static_cast<s64>(value) * 65536);
+}
+
+[[nodiscard]] s32 dlsAttenuation(const Region& region, const DecodedSynthSample& sample) {
+  constexpr double centibelsPerDb = 10.0;
+  const double units = std::clamp((region.attenuationDb + sample.attenuationDb) * centibelsPerDb * 65536.0, 0.0,
+                                  static_cast<double>(std::numeric_limits<s32>::max()));
+  return -static_cast<s32>(units);
+}
+
+void writeConnection(std::vector<u8>& bytes, DlsConnection connection) {
+  writeLe16(bytes, connection.source);
+  writeLe16(bytes, connection.control);
+  writeLe16(bytes, connection.destination);
+  writeLe16(bytes, kDlsConnTrnNone);
+  writeLeS32(bytes, connection.scale);
+}
+
+void writeConnection(std::vector<u8>& bytes, u16 destination, s32 scale) {
+  writeConnection(bytes, DlsConnection{.destination = destination, .scale = scale});
+}
+
+struct DlsModulationDestination {
+  u16 oscillator = kDlsConnSrcNone;
+  u16 destination;
+  u16 defaultController;
+};
+
+[[nodiscard]] std::optional<DlsModulationDestination> dlsDestination(SynthDestination destination) {
+  switch (destination) {
+    case SynthDestination::VolumeAttenuation:
+      return DlsModulationDestination{.destination = kDlsConnDstAttenuation, .defaultController = kDlsConnSrcCc93};
+    case SynthDestination::VibratoDepth:
+      return DlsModulationDestination{kDlsConnSrcVibrato, kDlsConnDstPitch, kDlsConnSrcCc1};
+    case SynthDestination::VibratoRate:
+      return DlsModulationDestination{.destination = kDlsConnDstVibFrequency,
+                                     .defaultController = kDlsConnSrcChannelPressure};
+    case SynthDestination::VibratoDelay:
+      return DlsModulationDestination{.destination = kDlsConnDstVibStartDelay, .defaultController = kDlsConnSrcCc93};
+    case SynthDestination::TremoloDepth:
+      return DlsModulationDestination{kDlsConnSrcLfo, kDlsConnDstAttenuation, kDlsConnSrcCc93};
+    case SynthDestination::TremoloRate:
+      return DlsModulationDestination{.destination = kDlsConnDstLfoFrequency,
+                                     .defaultController = kDlsConnSrcChannelPressure};
+    case SynthDestination::TremoloDelay:
+      return DlsModulationDestination{.destination = kDlsConnDstLfoStartDelay, .defaultController = kDlsConnSrcCc91};
+    case SynthDestination::Unknown:
+      return std::nullopt;
+  }
+
+  return std::nullopt;
+}
+
+void writeGeneratorConnection(std::vector<u8>& bytes, const SynthGenerator& generator) {
+  // Generators with no controller source become DLS connections that are always active.
+  const auto destination = dlsDestination(generator.destination);
+  if (!destination) {
+    return;
+  }
+  writeConnection(bytes, DlsConnection{.source = destination->oscillator,
+                                       .destination = destination->destination,
+                                       .scale = dls16Dot16Scale(generator.amount)});
+}
+
+void writeModulatorConnection(std::vector<u8>& bytes, const SynthModulator& modulator) {
+  const auto destination = dlsDestination(modulator.destination);
+  if (!destination || modulator.destination == SynthDestination::VibratoDelay) {
+    return;
+  }
+
+  // Depth connections use an oscillator gated by the controller. Rate and
+  // attenuation connections take the controller directly.
+  const u16 controller = modulator.source == SynthSource::ChannelPressure ? kDlsConnSrcChannelPressure
+                                                                         : destination->defaultController;
+  const bool hasOscillator = destination->oscillator != kDlsConnSrcNone;
+  writeConnection(bytes, DlsConnection{.source = hasOscillator ? destination->oscillator : controller,
+                                       .control = hasOscillator ? controller : kDlsConnSrcNone,
+                                       .destination = destination->destination,
+                                       .scale = dls16Dot16Scale(modulator.amount)});
+}
+
+[[nodiscard]] s32 dlsEnvelopeTimecents(std::optional<double> seconds) {
+  if (seconds && std::isinf(*seconds) && *seconds > 0.0) {
+    return std::numeric_limits<s32>::max();
+  }
+  if (seconds && std::isfinite(*seconds) && *seconds > 0.0) {
+    const double timecents = 1200.0 * std::log2(*seconds) * 65536.0;
+    return static_cast<s32>(std::lround(std::clamp(timecents, static_cast<double>(std::numeric_limits<s32>::min()),
+                                                 static_cast<double>(std::numeric_limits<s32>::max()))));
+  }
+  return std::numeric_limits<s32>::min();
+}
+
+[[nodiscard]] s32 dlsSustainLevel(const Envelope& envelope) {
+  const double amplitude = std::clamp(envelope.sustainAmplitude.value_or(1.0), 0.0, 1.0);
+  const double attenuationDb = std::clamp(-20.0 * std::log10(amplitude), 0.0, kDlsVolumeEnvelopeRangeDb);
+  const double scaledLevel =
+      ((kDlsVolumeEnvelopeRangeDb - attenuationDb) / kDlsVolumeEnvelopeRangeDb) * kDlsSustainLevelFullScale;
+  return static_cast<s32>(std::clamp(std::lround(scaledLevel), 0l, static_cast<long>(kDlsSustainLevelFullScale)));
+}
+
+[[nodiscard]] s32 dlsPanScale(double pan) {
+  const auto tenthPercentUnits = static_cast<s32>(std::lround(std::clamp(pan, 0.0, 1.0) * 1000.0)) - 500;
+  return dls16Dot16Scale(tenthPercentUnits);
+}
+
+[[nodiscard]] Chunk colhChunk(u32 instrumentCount) {
+  std::vector<u8> payload;
+  writeLe32(payload, instrumentCount);
+  return Chunk{"colh", std::move(payload)};
+}
+
+[[nodiscard]] Chunk infoList(std::string_view name, std::string_view fallback) {
+  std::vector<u8> inam;
+  writeAscii(inam, name.empty() ? fallback : name);
+  inam.push_back(0);
+  return makeListChunk("INFO", std::array{Chunk{"INAM", std::move(inam)}});
+}
+
+[[nodiscard]] Chunk inshChunk(const ResolvedSynthInstrument& instrument, MidiBankSelectStyle bankSelectStyle,
+                              bool percussion) {
+  constexpr u32 percussionFlag = 1u << 31;
+  const u32 bank = instrument.address.bank;
+  // DLS leaves bit 7 clear between its seven-bit CC0 and CC32 fields.
+  const u32 dlsBank = bankSelectStyle == MidiBankSelectStyle::MsbAndLsb
+                          ? (((bank >> 7) & 0x7f) << 8) | (bank & 0x7f)
+                          : (bank & 0x7f) << 8;
+  std::vector<u8> payload;
+  writeLe32(payload, static_cast<u32>(instrument.regions.size()));
+  writeLe32(payload, dlsBank | (percussion ? percussionFlag : 0));
+  writeLe32(payload, instrument.address.program);
+  return Chunk{"insh", std::move(payload)};
+}
+
+[[nodiscard]] Chunk rgnhChunk(const Region& region) {
+  std::vector<u8> payload;
+  writeLe16(payload, region.keyRange.low);
+  writeLe16(payload, region.keyRange.high);
+  writeLe16(payload, region.velocityRange.low);
+  writeLe16(payload, region.velocityRange.high);
+  writeLe16(payload, 1);
+  writeLe16(payload, 0);
+  writeLe16(payload, 1);
+  return Chunk{"rgnh", std::move(payload)};
+}
+
+[[nodiscard]] Chunk wsmpChunk(const Region& region, const DecodedSynthSample& sample) {
+  // wsmp carries sample playback metadata for a region: unity key, fine tune,
+  // attenuation, and loop points.
+  const Loop loop = effectiveRegionLoop(region, sample);
+  const double effectiveUnityKey = region.unityKey - (sample.pitchCents / 100.0);
+  const u8 unityKey = clampU7(static_cast<s32>(std::lround(effectiveUnityKey)));
+  const s16 fineTune = clampS16(static_cast<s32>(std::lround((unityKey - effectiveUnityKey) * 100.0)));
+
+  std::vector<u8> payload;
+  writeLe32(payload, 20);
+  writeLe16(payload, unityKey);
+  writeLeS16(payload, fineTune);
+  writeLeS32(payload, dlsAttenuation(region, sample));
+  writeLe32(payload, 1);
+  writeLe32(payload, loop.enabled ? 1 : 0);
+  if (loop.enabled) {
+    writeLe32(payload, 16);
+    writeLe32(payload, 0);
+    writeLe32(payload, loop.start);
+    writeLe32(payload, loop.length);
+  }
+  return Chunk{"wsmp", std::move(payload)};
+}
+
+[[nodiscard]] Chunk wlnkChunk(u32 waveIndex) {
+  std::vector<u8> payload;
+  writeLe16(payload, 0);
+  writeLe16(payload, 0);
+  writeLe32(payload, 1);
+  writeLe32(payload, waveIndex);
+  return Chunk{"wlnk", std::move(payload)};
+}
+
+[[nodiscard]] Chunk art2Chunk(const ResolvedSynthInstrument& instrument, const ResolvedSynthRegion& resolvedRegion) {
+  // Each region gets a DLS2 articulation list. Region envelope/pan is always written;
+  // instrument- and region-level modulation are appended as additional connections.
+  const Region& region = resolvedRegion.region;
+  std::vector<u8> art;
+  writeLe32(art, 8);
+  writeLe32(art, 0);
+  writeConnection(art, kDlsConnDstPan, dlsPanScale(region.pan));
+  const Envelope envelope = approximateEnvelopeAsAdsr(region.envelope, kDlsVolumeEnvelopeRangeDb);
+  const bool explicitEnvelope = hasExplicitEnvelope(envelope);
+  writeConnection(art, kDlsConnDstEg1AttackTime, dlsEnvelopeTimecents(envelope.attackSeconds));
+  writeConnection(art, kDlsConnDstEg1HoldTime, dlsEnvelopeTimecents(envelope.holdSeconds));
+  writeConnection(art, kDlsConnDstEg1DecayTime, dlsEnvelopeTimecents(envelope.decaySeconds));
+  writeConnection(art, kDlsConnDstEg1SustainLevel,
+                  explicitEnvelope ? dlsSustainLevel(envelope) : kDlsSustainLevelFullScale);
+  writeConnection(art, kDlsConnDstEg1ReleaseTime, dlsEnvelopeTimecents(envelope.releaseSeconds));
+  const auto writeModulation = [&](const LoweredSynthModulation& scope) {
+    for (const auto& generator : scope.generators) {
+      writeGeneratorConnection(art, generator);
+    }
+    for (const auto& modulator : scope.modulators) {
+      writeModulatorConnection(art, modulator);
+    }
+  };
+  writeModulation(instrument.modulation);
+  writeModulation(resolvedRegion.modulation);
+
+  // Fill the count after writing the fixed-size connections directly after the header.
+  const u32 connectionCount = static_cast<u32>((art.size() - 8) / 12);
+  for (u32 byte = 0; byte < 4; ++byte) {
+    art[4 + byte] = static_cast<u8>(connectionCount >> (8 * byte));
+  }
+  return makeListChunk("lar2", std::array{Chunk{"art2", std::move(art)}});
+}
+
+[[nodiscard]] Chunk rgn2Chunk(const ResolvedSynthInstrument& instrument, const ResolvedSynthRegion& resolvedRegion,
+                              std::span<const DecodedSynthSample> samples) {
+  const auto& region = resolvedRegion.region;
+  const auto& sample = samples[resolvedRegion.sampleIndex];
+  return makeListChunk("rgn2", std::array{
+                                   rgnhChunk(region),
+                                   wsmpChunk(region, sample),
+                                   wlnkChunk(resolvedRegion.sampleIndex),
+                                   art2Chunk(instrument, resolvedRegion),
+                               });
+}
+
+[[nodiscard]] Chunk lrgnList(const ResolvedSynthInstrument& instrument, std::span<const DecodedSynthSample> samples) {
+  auto list = makeListChunk("lrgn", {});
+  for (const auto& region : instrument.regions) {
+    appendChunk(list.payload, rgn2Chunk(instrument, region, samples));
+  }
+  return list;
+}
+
+[[nodiscard]] Chunk insList(const ResolvedSynthInstrument& instrument, std::span<const DecodedSynthSample> samples,
+                            MidiBankSelectStyle bankSelectStyle, bool percussion) {
+  return makeListChunk("ins ", std::array{
+                                   inshChunk(instrument, bankSelectStyle, percussion),
+                                   lrgnList(instrument, samples),
+                                   infoList(instrument.instrument->name, "Instrument"),
+                               });
+}
+
+[[nodiscard]] Chunk waveList(const DecodedSynthSample& sample) {
+  auto wave = makeListChunk("wave", {});
+  writeAscii(wave.payload, "fmt ");
+  writeLe32(wave.payload, 18);
+  writePcm16WaveFormat(wave.payload, sample.decoded);
+  writeLe16(wave.payload, 0);
+  if (sample.decoded.pcm.size() > std::numeric_limits<u32>::max() / 2) {
+    throw std::overflow_error("RIFF chunk is too large");
+  }
+  const auto dataBytes = static_cast<u32>(sample.decoded.pcm.size() * 2);
+  const auto info = infoList(sample.name, "Wave");
+  wave.payload.reserve(wave.payload.size() + 8 + dataBytes + 8 + info.payload.size());
+  writeAscii(wave.payload, "data");
+  writeLe32(wave.payload, dataBytes);
+  for (const s16 value : sample.decoded.pcm) {
+    writeLeS16(wave.payload, value);
+  }
+  appendChunk(wave.payload, info);
+  return wave;
+}
+
+[[nodiscard]] Chunk ptblChunk(std::span<const Chunk> waveChunks) {
+  // The pool table points to each wave chunk inside wvpl by byte offset, not by sample id.
+  std::vector<u8> payload;
+  writeLe32(payload, 8);
+  writeLe32(payload, static_cast<u32>(waveChunks.size()));
+
+  u32 offset = 0;
+  for (const auto& wave : waveChunks) {
+    writeLe32(payload, offset);
+    offset += chunkStorageSize(wave);
+  }
+
+  return Chunk{"ptbl", std::move(payload)};
+}
+
+[[nodiscard]] std::vector<Chunk> waveChunks(std::span<const DecodedSynthSample> samples) {
+  std::vector<Chunk> waves;
+  waves.reserve(samples.size());
+  for (const auto& sample : samples) {
+    waves.push_back(waveList(sample));
+  }
+  return waves;
+}
+
+}  // namespace
+
+SynthExportResult buildDls(const SynthExportInput& input, const SourceStore& sources) {
+  // DLS accepts the decoded PCM view directly. After shared sample/instrument resolution,
+  // this function is mostly RIFF table assembly.
+  auto [samples, instruments, diagnostics, valid] = prepareSynthData(input, sources);
+
+  if (!valid || samples.empty() || instruments.empty()) {
+    if (valid) {
+      diagnostics.push_back(exportError(samples.empty() ? "No decodable samples available for DLS export"
+                                                       : "No playable instruments available for DLS export"));
+    }
+    return SynthExportResult{.diagnostics = std::move(diagnostics)};
+  }
+
+  auto instrumentList = makeListChunk("lins", {});
+  u32 instrumentCount = 0;
+  for (const auto& instrument : instruments) {
+    appendChunk(instrumentList.payload, insList(instrument, samples, input.bankSelectStyle, false));
+    ++instrumentCount;
+    if (input.dlsPercussionPresets.contains(instrument.address)) {
+      // The same preset can also be played by a melodic channel. Both entries share the waves.
+      appendChunk(instrumentList.payload, insList(instrument, samples, input.bankSelectStyle, true));
+      ++instrumentCount;
+    }
+  }
+  const auto waves = waveChunks(samples);
+  return SynthExportResult{
+      .bytes = makeRiff("DLS ",
+                        std::array{
+                            colhChunk(instrumentCount),
+                            std::move(instrumentList),
+                            ptblChunk(waves),
+                            makeListChunk("wvpl", waves),
+                            infoList(input.name, "DLS"),
+                        }),
+      .diagnostics = std::move(diagnostics),
+  };
+}
+
+}  // namespace vgmtrans::core

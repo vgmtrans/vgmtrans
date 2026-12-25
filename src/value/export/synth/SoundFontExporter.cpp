@@ -1,0 +1,551 @@
+/*
+ * VGMTrans (c) 2002-2026
+ * Licensed under the zlib license,
+ * refer to the included LICENSE.txt file
+ */
+
+#include "value/export/synth/SynthExportData.h"
+
+#include "value/export/BinaryWriter.h"
+#include "value/export/ExportDiagnostics.h"
+#include "value/export/synth/ModulationScaling.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <limits>
+#include <optional>
+#include <stdexcept>
+#include <string_view>
+#include <utility>
+
+namespace vgmtrans::core {
+
+namespace {
+
+constexpr u16 kSfGenVibLfoToPitch = 6;
+constexpr u16 kSfGenModLfoToVolume = 13;
+constexpr u16 kSfGenReverbEffectsSend = 16;
+constexpr u16 kSfGenPan = 17;
+constexpr u16 kSfGenDelayModLfo = 21;
+constexpr u16 kSfGenFreqModLfo = 22;
+constexpr u16 kSfGenDelayVibLfo = 23;
+constexpr u16 kSfGenFreqVibLfo = 24;
+constexpr u16 kSfGenAttackVolEnv = 34;
+constexpr u16 kSfGenHoldVolEnv = 35;
+constexpr u16 kSfGenDecayVolEnv = 36;
+constexpr u16 kSfGenSustainVolEnv = 37;
+constexpr u16 kSfGenReleaseVolEnv = 38;
+constexpr u16 kSfGenInstrument = 41;
+constexpr u16 kSfGenKeyRange = 43;
+constexpr u16 kSfGenVelRange = 44;
+constexpr u16 kSfGenInitialAttenuation = 48;
+constexpr u16 kSfGenCoarseTune = 51;
+constexpr u16 kSfGenFineTune = 52;
+constexpr u16 kSfGenSampleId = 53;
+constexpr u16 kSfGenSampleModes = 54;
+constexpr u16 kSfGenOverridingRootKey = 58;
+constexpr u16 kSfModChannelPressure = 13;
+constexpr u16 kSfModMidiContinuousController = 1u << 7;
+constexpr u16 kSfModModWheel = kSfModMidiContinuousController | 1;
+constexpr u16 kSfModSoundController6 = kSfModMidiContinuousController | 75;
+constexpr u16 kSfModVibratoRate = kSfModMidiContinuousController | 76;
+constexpr u16 kSfModVibratoDelay = kSfModMidiContinuousController | 78;
+constexpr u16 kSfModSoundController10 = kSfModMidiContinuousController | 79;
+constexpr u16 kSfModTremoloDepth = kSfModMidiContinuousController | 92;
+constexpr u16 kSfTransformLinear = 0;
+constexpr double kSoundFontVolumeEnvelopeRangeDb = 100.0;
+
+constexpr u32 kSf2SamplePaddingFrames = 46;
+constexpr u8 kDefaultRootKey = 60;
+constexpr std::array kSfEnvelopeGenerators{
+    kSfGenAttackVolEnv, kSfGenHoldVolEnv, kSfGenDecayVolEnv, kSfGenSustainVolEnv, kSfGenReleaseVolEnv,
+};
+
+using Chunk = RiffChunk;
+
+struct SfRegionPitch {
+  u8 rootKey = kDefaultRootKey;
+  s16 coarseTune = 0;
+  s16 fineTune = 0;
+};
+
+using SfEnvelope = std::array<s16, kSfEnvelopeGenerators.size()>;
+
+struct SfPreset {
+  const ResolvedSynthInstrument* source = nullptr;
+  u32 instrumentIndex = 0;
+  SfEnvelope envelopeOffsets{};
+};
+
+struct SfLayout {
+  std::vector<SfPreset> presets;
+  std::vector<const ResolvedSynthInstrument*> instruments;
+};
+
+[[nodiscard]] Chunk makeStringChunk(std::string id, std::string_view text) {
+  std::vector<u8> payload;
+  writeAscii(payload, text);
+  payload.push_back(0);
+  if ((payload.size() & 1) != 0) {
+    payload.push_back(0);
+  }
+  return Chunk{std::move(id), std::move(payload)};
+}
+
+[[nodiscard]] std::string_view sf2Name(std::string_view name, std::string_view fallback) {
+  return name.empty() ? fallback : name;
+}
+
+[[nodiscard]] s16 clampS16(s32 value) {
+  return static_cast<s16>(std::clamp<s32>(value, std::numeric_limits<s16>::min(), std::numeric_limits<s16>::max()));
+}
+
+[[nodiscard]] s16 sf2ReverbSend(double reverb) {
+  if (!std::isfinite(reverb)) {
+    return 0;
+  }
+  return static_cast<s16>(std::clamp(reverb * 1000.0, -32768.0, 32767.0));
+}
+
+[[nodiscard]] SfRegionPitch sf2RegionPitch(const Region& region) {
+  // Signed16 coarse storage and +/-50 fine cents bound unity to [-32767.5, 127+32768.5].
+  const double unityKey = std::isfinite(region.unityKey)
+                              ? std::clamp(region.unityKey, -32767.5, 32895.5)
+                              : region.unityKey;
+  const auto rootKey = static_cast<u8>(std::clamp(std::lround(unityKey), 0l, 127l));
+  const auto cents = static_cast<s32>(std::lround((rootKey - unityKey) * 100.0));
+  s32 coarse = cents / 100;
+  s32 fine = cents % 100;
+  if (fine > 50) {
+    ++coarse;
+    fine -= 100;
+  } else if (fine < -50) {
+    --coarse;
+    fine += 100;
+  }
+  return SfRegionPitch{
+      .rootKey = rootKey,
+      .coarseTune = static_cast<s16>(coarse),
+      .fineTune = static_cast<s16>(fine),
+  };
+}
+
+[[nodiscard]] s16 sf2Pan(double pan) {
+  return clampS16(static_cast<s32>(std::lround((std::clamp(pan, 0.0, 1.0) - 0.5) * 1000.0)));
+}
+
+struct SfModulationDestination {
+  u16 generator;
+  u16 defaultController;
+};
+
+[[nodiscard]] std::optional<SfModulationDestination> sf2Destination(SynthDestination destination) {
+  switch (destination) {
+    case SynthDestination::VolumeAttenuation:
+      return SfModulationDestination{kSfGenInitialAttenuation, kSfModTremoloDepth};
+    case SynthDestination::VibratoDepth:
+      return SfModulationDestination{kSfGenVibLfoToPitch, kSfModModWheel};
+    case SynthDestination::VibratoRate:
+      return SfModulationDestination{kSfGenFreqVibLfo, kSfModVibratoRate};
+    case SynthDestination::VibratoDelay:
+      return SfModulationDestination{kSfGenDelayVibLfo, kSfModVibratoDelay};
+    case SynthDestination::TremoloDepth:
+      return SfModulationDestination{kSfGenModLfoToVolume, kSfModTremoloDepth};
+    case SynthDestination::TremoloRate:
+      return SfModulationDestination{kSfGenFreqModLfo, kSfModSoundController6};
+    case SynthDestination::TremoloDelay:
+      return SfModulationDestination{kSfGenDelayModLfo, kSfModSoundController10};
+    case SynthDestination::Unknown:
+      return std::nullopt;
+  }
+
+  return std::nullopt;
+}
+
+void writeModulator(std::vector<u8>& bytes, const SynthModulator& modulator) {
+  // SynthModulator names common controller behavior. This function chooses the SF2 controller
+  // and generator numbers and writes their complete SF2 record.
+  const auto destination = sf2Destination(modulator.destination);
+  if (!destination) {
+    return;
+  }
+
+  const u16 source = modulator.source == SynthSource::ChannelPressure ? kSfModChannelPressure
+                                                                   : destination->defaultController;
+  const s16 amount = clampS16(modulator.amount);
+  writeLe16(bytes, source);
+  writeLe16(bytes, destination->generator);
+  writeLeS16(bytes, amount);
+  writeLe16(bytes, 0);
+  writeLe16(bytes, kSfTransformLinear);
+}
+
+[[nodiscard]] u16 sf2Attenuation(const Region& region, const DecodedSynthSample& sample) {
+  constexpr double centibelsPerDb = 10.0;
+  // Legacy VGMTrans declares EMU8000-compatible SF2 output. EMU-compatible
+  // synths apply a 0.4 factor to initialAttenuation, so the stored value uses
+  // the reciprocal to preserve the requested dB attenuation.
+  constexpr double emu8000InitialAttenuationScale = 2.5;
+  constexpr double maxInitialAttenuation = 1440.0;
+  return static_cast<u16>(std::lround(std::clamp(
+      (region.attenuationDb + sample.attenuationDb) * centibelsPerDb * emu8000InitialAttenuationScale, 0.0,
+      maxInitialAttenuation)));
+}
+
+[[nodiscard]] s16 sf2EnvelopeTimecents(std::optional<double> seconds) {
+  if (seconds && std::isinf(*seconds) && *seconds > 0.0) {
+    return std::numeric_limits<s16>::max();
+  }
+  if (seconds && std::isfinite(*seconds) && *seconds > 0.0) {
+    return clampS16(static_cast<s32>(std::lround(1200.0 * std::log2(*seconds))));
+  }
+  return std::numeric_limits<s16>::min();
+}
+
+[[nodiscard]] s16 sf2SustainAttenuation(const Envelope& envelope) {
+  constexpr long maxSustainAttenuationCentibels = static_cast<long>(kSoundFontVolumeEnvelopeRangeDb * 10.0);
+  const double amplitude = std::clamp(envelope.sustainAmplitude.value_or(1.0), 0.0, 1.0);
+  const double attenuationDb = amplitude == 0.0
+                                   ? kSoundFontVolumeEnvelopeRangeDb
+                                   : std::min(-20.0 * std::log10(amplitude), kSoundFontVolumeEnvelopeRangeDb);
+  return clampS16(
+      static_cast<s32>(std::clamp(attenuationDb * 10.0, 0.0, static_cast<double>(maxSustainAttenuationCentibels))));
+}
+
+[[nodiscard]] SfEnvelope sf2Envelope(const Region& region) {
+  const Envelope envelope = approximateEnvelopeAsAdsr(region.envelope, kSoundFontVolumeEnvelopeRangeDb);
+  return {
+      sf2EnvelopeTimecents(envelope.attackSeconds),
+      sf2EnvelopeTimecents(envelope.holdSeconds),
+      sf2EnvelopeTimecents(envelope.decaySeconds),
+      static_cast<s16>(hasExplicitEnvelope(envelope) ? sf2SustainAttenuation(envelope) : 0),
+      sf2EnvelopeTimecents(envelope.releaseSeconds),
+  };
+}
+
+[[nodiscard]] bool sameSampleMap(const ResolvedSynthInstrument& lhs, const ResolvedSynthInstrument& rhs) {
+  return lhs.modulation == rhs.modulation &&
+         std::ranges::equal(lhs.regions, rhs.regions, [](const ResolvedSynthRegion& a, const ResolvedSynthRegion& b) {
+           const auto& x = a.region;
+           const auto& y = b.region;
+           return a.sampleIndex == b.sampleIndex && x.keyRange == y.keyRange && x.velocityRange == y.velocityRange &&
+                  x.unityKey == y.unityKey && x.loop == y.loop && x.pan == y.pan &&
+                  x.attenuationDb == y.attenuationDb && a.modulation == b.modulation;
+         });
+}
+
+[[nodiscard]] std::optional<SfEnvelope> presetEnvelopeOffsets(const ResolvedSynthInstrument& preset,
+                                                              const ResolvedSynthInstrument& instrument) {
+  if (!sameSampleMap(preset, instrument)) {
+    return std::nullopt;
+  }
+
+  SfEnvelope offsets{};
+  for (size_t region = 0; region < preset.regions.size(); ++region) {
+    const auto target = sf2Envelope(preset.regions[region].region);
+    const auto base = sf2Envelope(instrument.regions[region].region);
+    for (size_t field = 0; field < offsets.size(); ++field) {
+      const s32 difference = static_cast<s32>(target[field]) - base[field];
+      if (difference < std::numeric_limits<s16>::min() || difference > std::numeric_limits<s16>::max() ||
+          (region != 0 && offsets[field] != difference)) {
+        return std::nullopt;
+      }
+      offsets[field] = static_cast<s16>(difference);
+    }
+  }
+  return offsets;
+}
+
+[[nodiscard]] SfLayout sf2Layout(std::span<const ResolvedSynthInstrument> presets) {
+  SfLayout layout;
+  layout.presets.reserve(presets.size());
+  layout.instruments.reserve(presets.size());
+
+  for (const auto& source : presets) {
+    SfPreset preset{.source = &source, .instrumentIndex = static_cast<u32>(layout.instruments.size())};
+    for (size_t i = 0; i < layout.instruments.size(); ++i) {
+      if (const auto offsets = presetEnvelopeOffsets(source, *layout.instruments[i])) {
+        preset.instrumentIndex = static_cast<u32>(i);
+        preset.envelopeOffsets = *offsets;
+        break;
+      }
+    }
+    if (preset.instrumentIndex == layout.instruments.size()) {
+      layout.instruments.push_back(&source);
+    }
+    layout.presets.push_back(preset);
+  }
+  return layout;
+}
+
+[[nodiscard]] std::array<Chunk, 4> infoChunks(std::string_view name) {
+  std::vector<u8> ifil;
+  writeLe16(ifil, 2);
+  writeLe16(ifil, 1);
+
+  return {
+      Chunk{"ifil", std::move(ifil)},
+      makeStringChunk("isng", "VGMTrans"),
+      makeStringChunk("INAM", name),
+      makeStringChunk("ISFT", "VGMTrans value core"),
+  };
+}
+
+[[nodiscard]] Chunk sdtaChunk(std::span<const DecodedSynthSample> samples) {
+  u64 frameCount = 0;
+  for (const auto& sample : samples) {
+    frameCount += sample.decoded.pcm.size() + kSf2SamplePaddingFrames;
+    if (frameCount > std::numeric_limits<u32>::max() / 2) {
+      throw std::overflow_error("RIFF chunk is too large");
+    }
+  }
+
+  const auto dataBytes = static_cast<u32>(frameCount * 2);
+  std::vector<u8> payload;
+  payload.reserve(size_t{12} + dataBytes);
+  writeAscii(payload, "sdta");
+  writeAscii(payload, "smpl");
+  writeLe32(payload, dataBytes);
+  for (const auto& sample : samples) {
+    for (const s16 value : sample.decoded.pcm) {
+      writeLeS16(payload, value);
+    }
+    payload.insert(payload.end(), 2 * kSf2SamplePaddingFrames, 0);
+  }
+  return Chunk{"LIST", std::move(payload)};
+}
+
+void writeRangeGen(std::vector<u8>& bytes, u16 generator, u8 low, u8 high) {
+  writeLe16(bytes, generator);
+  bytes.push_back(low);
+  bytes.push_back(high);
+}
+
+void writeAmountGen(std::vector<u8>& bytes, u16 generator, s16 value) {
+  writeLe16(bytes, generator);
+  writeLeS16(bytes, value);
+}
+
+void writeEnvelope(std::vector<u8>& bytes, const SfEnvelope& envelope, bool omitZero = false) {
+  for (size_t i = 0; i < envelope.size(); ++i) {
+    if (!omitZero || envelope[i] != 0) {
+      writeAmountGen(bytes, kSfEnvelopeGenerators[i], envelope[i]);
+    }
+  }
+}
+
+void writeWordGen(std::vector<u8>& bytes, u16 generator, u16 value) {
+  writeLe16(bytes, generator);
+  writeLe16(bytes, value);
+}
+
+void writeIndex(std::vector<u8>& bytes, u64 value) {
+  if (value > std::numeric_limits<u16>::max()) {
+    throw std::overflow_error("SoundFont2 table index exceeds 16 bits");
+  }
+  writeLe16(bytes, static_cast<u16>(value));
+}
+
+[[nodiscard]] std::array<Chunk, 4> presetChunks(std::span<const SfPreset> presets) {
+  // Presets retain their individual bank/program addresses even when envelope
+  // variants share an SF2 instrument. Every preset has one local zone.
+  std::vector<u8> headers;
+  std::vector<u8> bags;
+  std::vector<u8> generators;
+  for (const auto& preset : presets) {
+    const auto& resolved = *preset.source;
+    writeFixedString(headers, sf2Name(resolved.instrument->name, "Preset"), 20);
+    writeLe16(headers, static_cast<u16>(resolved.address.program));
+    writeLe16(headers, static_cast<u16>(resolved.address.bank));
+    writeIndex(headers, bags.size() / 4);
+    writeLe32(headers, 0);
+    writeLe32(headers, 0);
+    writeLe32(headers, 0);
+
+    writeIndex(bags, generators.size() / 4);
+    writeLe16(bags, 0);
+    writeAmountGen(generators, kSfGenReverbEffectsSend, sf2ReverbSend(resolved.instrument->reverb));
+    writeEnvelope(generators, preset.envelopeOffsets, true);
+    writeLe16(generators, kSfGenInstrument);
+    writeIndex(generators, preset.instrumentIndex);
+  }
+
+  writeFixedString(headers, "EOP", 20);
+  writeLe16(headers, 0);
+  writeLe16(headers, 0);
+  writeIndex(headers, bags.size() / 4);
+  writeLe32(headers, 0);
+  writeLe32(headers, 0);
+  writeLe32(headers, 0);
+  writeIndex(bags, generators.size() / 4);
+  writeLe16(bags, 0);
+  writeWordGen(generators, 0, 0);
+  return {Chunk{"phdr", std::move(headers)}, Chunk{"pbag", std::move(bags)}, Chunk{"pmod", std::vector<u8>(10)},
+          Chunk{"pgen", std::move(generators)}};
+}
+
+[[nodiscard]] std::array<Chunk, 4> instrumentChunks(std::span<const ResolvedSynthInstrument* const> instruments,
+                                                    std::span<const DecodedSynthSample> samples) {
+  std::vector<u8> headers;
+  std::vector<u8> bags;
+  std::vector<u8> modulators;
+  std::vector<u8> generators;
+
+  // Each bag points at the records already written. Adding a generator or
+  // modulator needs no separate count or prediction pass.
+  const auto writeBag = [&](size_t generatorOffset, size_t modulatorOffset) {
+    writeIndex(bags, generatorOffset / 4);
+    writeIndex(bags, modulatorOffset / 10);
+  };
+  const auto writeModulation = [&](const LoweredSynthModulation& modulation) {
+    for (const auto& generator : modulation.generators) {
+      if (const auto destination = sf2Destination(generator.destination)) {
+        writeAmountGen(generators, destination->generator, clampS16(generator.amount));
+      }
+    }
+    for (const auto& modulator : modulation.modulators) {
+      writeModulator(modulators, modulator);
+    }
+  };
+
+  for (const auto* instrument : instruments) {
+    writeFixedString(headers, sf2Name(instrument->instrument->name, "Instrument"), 20);
+    writeIndex(headers, bags.size() / 4);
+
+    const size_t globalGeneratorOffset = generators.size();
+    const size_t globalModulatorOffset = modulators.size();
+    writeModulation(instrument->modulation);
+    if (generators.size() != globalGeneratorOffset || modulators.size() != globalModulatorOffset) {
+      writeBag(globalGeneratorOffset, globalModulatorOffset);
+    }
+
+    for (const auto& resolved : instrument->regions) {
+      const auto& region = resolved.region;
+      const auto& sample = samples[resolved.sampleIndex];
+      const auto pitch = sf2RegionPitch(region);
+      writeBag(generators.size(), modulators.size());
+
+      // SF2 requires ranges before other generators and sample linkage last.
+      writeRangeGen(generators, kSfGenKeyRange, region.keyRange.low, region.keyRange.high);
+      writeRangeGen(generators, kSfGenVelRange, region.velocityRange.low, region.velocityRange.high);
+      writeModulation(resolved.modulation);
+      writeAmountGen(generators, kSfGenInitialAttenuation, static_cast<s16>(sf2Attenuation(region, sample)));
+      writeAmountGen(generators, kSfGenPan, sf2Pan(region.pan));
+      writeAmountGen(generators, kSfGenCoarseTune, pitch.coarseTune);
+      writeAmountGen(generators, kSfGenFineTune, pitch.fineTune);
+      writeEnvelope(generators, sf2Envelope(region));
+      writeWordGen(generators, kSfGenOverridingRootKey, pitch.rootKey);
+      writeWordGen(generators, kSfGenSampleModes, region.loop.value_or(sample.decoded.loop).enabled ? 1 : 0);
+      writeLe16(generators, kSfGenSampleId);
+      writeIndex(generators, resolved.sampleIndex);
+    }
+  }
+
+  writeFixedString(headers, "EOI", 20);
+  writeIndex(headers, bags.size() / 4);
+  writeBag(generators.size(), modulators.size());
+  modulators.insert(modulators.end(), 10, 0);
+  writeWordGen(generators, 0, 0);
+  return {Chunk{"inst", std::move(headers)}, Chunk{"ibag", std::move(bags)}, Chunk{"imod", std::move(modulators)},
+          Chunk{"igen", std::move(generators)}};
+}
+
+[[nodiscard]] Chunk shdrChunk(std::span<const DecodedSynthSample> samples,
+                              std::span<const ResolvedSynthInstrument* const> instruments) {
+  // SF2 sample headers have their own original-key/correction fields. Pick the first
+  // region that references each sample so sample headers stay consistent with zones.
+  std::vector<const Region*> firstRegions(samples.size());
+  for (const auto* instrument : instruments) {
+    for (const auto& sfRegion : instrument->regions) {
+      if (sfRegion.sampleIndex >= firstRegions.size() || firstRegions[sfRegion.sampleIndex]) {
+        continue;
+      }
+      firstRegions[sfRegion.sampleIndex] = &sfRegion.region;
+    }
+  }
+  std::vector<u8> payload;
+  u32 startFrame = 0;
+  for (size_t i = 0; i < samples.size(); ++i) {
+    const auto& sample = samples[i];
+    const auto* region = firstRegions[i];
+    const u8 rootKey = region ? sf2RegionPitch(*region).rootKey : kDefaultRootKey;
+    const s16 correctionCents = region ? clampS16(sample.pitchCents) : 0;
+    const auto loop = region ? region->loop.value_or(sample.decoded.loop) : sample.decoded.loop;
+    // Offsets include each preceding sample's required silence padding.
+    const u64 end = static_cast<u64>(startFrame) + sample.decoded.pcm.size();
+    if (end > std::numeric_limits<u32>::max() - kSf2SamplePaddingFrames) {
+      throw std::overflow_error("SF2 sample data is too large");
+    }
+    const auto endFrame = static_cast<u32>(end);
+    writeFixedString(payload, sf2Name(sample.name, "Sample"), 20);
+    writeLe32(payload, startFrame);
+    writeLe32(payload, endFrame);
+    const u32 loopStart = startFrame + loop.start;
+    const u32 loopEnd = loopStart + loop.length;
+    writeLe32(payload, loopStart);
+    writeLe32(payload, std::min(loopEnd, endFrame));
+    writeLe32(payload, sample.decoded.sampleRate == 0 ? 32000 : sample.decoded.sampleRate);
+    payload.push_back(static_cast<u8>(std::clamp<s32>(rootKey - correctionCents / 100, 0, 127)));
+    payload.push_back(static_cast<u8>(correctionCents % 100));
+    writeLe16(payload, 0);
+    writeLe16(payload, 1);
+    startFrame = endFrame + kSf2SamplePaddingFrames;
+  }
+
+  writeFixedString(payload, "EOS", 20);
+  writeLe32(payload, 0);
+  writeLe32(payload, 0);
+  writeLe32(payload, 0);
+  writeLe32(payload, 0);
+  writeLe32(payload, 0);
+  payload.push_back(0);
+  payload.push_back(0);
+  writeLe16(payload, 0);
+  writeLe16(payload, 1);
+  return Chunk{"shdr", std::move(payload)};
+}
+
+[[nodiscard]] std::array<Chunk, 9> pdtaChunks(const SfLayout& layout, std::span<const DecodedSynthSample> samples) {
+  auto [phdr, pbag, pmod, pgen] = presetChunks(layout.presets);
+  auto [inst, ibag, imod, igen] = instrumentChunks(layout.instruments, samples);
+  return {
+      std::move(phdr), std::move(pbag), std::move(pmod),
+      std::move(pgen), std::move(inst), std::move(ibag),
+      std::move(imod), std::move(igen), shdrChunk(samples, layout.instruments),
+  };
+}
+
+}  // namespace
+
+SynthExportResult buildSoundFont2(const SynthExportInput& input, const SourceStore& sources) {
+  // SoundFont 2 sample data is mono PCM16. Shared decode/resolve helpers do the expensive
+  // source work once before this file-specific table writer assembles RIFF chunks.
+  auto [samples, instruments, diagnostics, valid] =
+      prepareSynthData(input, sources,
+                       SynthSampleDecodeOptions{
+                           .requireMono = true,
+                           .nonMonoWarning = "Skipping non-mono sample for SoundFont2 export",
+                       });
+
+  if (!valid || samples.empty() || instruments.empty()) {
+    if (valid) {
+      diagnostics.push_back(exportError(samples.empty() ? "No decodable samples available for SoundFont2 export"
+                                                       : "No playable instruments available for SoundFont2 export"));
+    }
+    return SynthExportResult{.diagnostics = std::move(diagnostics)};
+  }
+  const auto layout = sf2Layout(instruments);
+  return SynthExportResult{
+      .bytes = makeRiff("sfbk",
+                        std::array{
+                            makeListChunk("INFO", infoChunks(sf2Name(input.name, "VGMTrans"))),
+                            sdtaChunk(samples),
+                            makeListChunk("pdta", pdtaChunks(layout, samples)),
+                        }),
+      .diagnostics = std::move(diagnostics),
+  };
+}
+
+}  // namespace vgmtrans::core
