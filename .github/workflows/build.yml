@@ -54,25 +54,40 @@ jobs:
             core.setOutput('short_sha', context.sha.slice(0, 7));
             core.setOutput('windows_targets', windowsTargets);
 
+  # Every build job has a "-rebuild" twin that reuses its steps through YAML aliases.
+  # The twin checks out the same commit at a different path and builds without caches,
+  # then compares its result with the artifact that the original job uploaded.
+  # Only on pull requests: everything is merged through one.
+
   macos:
     name: macOS 13.x+
     needs: prepare
     runs-on: macos-15
-    strategy:
+    strategy: &macos-strategy
       matrix:
         target: [ "intel", "arm64" ]
     permissions:
       id-token: write
       contents: read
       attestations: write
-    env:
+    env: &macos-env
+      SRC: ${{ endsWith(github.job, '-rebuild') && 'rebuild' || '.' }}
       HOMEBREW_PREFIX: ${{ (matrix.target == 'intel' && '/usr/local') || '/opt/homebrew' }}
       ARTIFACT_BASENAME: ${{ format('VGMTrans-macOS-{0}-{1}', matrix.target, needs.prepare.outputs.artifact_label) }}
-    steps:
-      - uses: actions/checkout@v7.0.1
+      ARTIFACT_PATH: ${{ format('{0}/build/macos-{1}/VGMTrans-macOS-{1}-{2}.dmg', endsWith(github.job, '-rebuild') && 'rebuild' || '.', matrix.target, needs.prepare.outputs.artifact_label) }}
+    steps: &macos-steps
+      - &checkout
+        uses: actions/checkout@v7.0.1
         with:
+          path: ${{ env.SRC }}
           submodules: recursive
           show-progress: false
+
+      - &source-date-epoch
+        name: Use the commit time for timestamps
+        shell: bash
+        working-directory: ${{ env.SRC }}
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4.5.0
@@ -91,6 +106,7 @@ jobs:
           echo "/usr/local/bin" >> "$GITHUB_PATH"
 
       - name: "Prepare build"
+        working-directory: ${{ env.SRC }}
         run: >
           cmake --preset "macos-${{ matrix.target }}" \
             -DVGMTRANS_WARNINGS_AS_ERRORS=ON \
@@ -99,61 +115,131 @@ jobs:
             -DCMAKE_FIND_DEBUG_MODE=${{runner.debug == '1' && 'ON' || 'OFF' }}
 
       - name: "Build project"
+        working-directory: ${{ env.SRC }}
         run: |
           cmake --build \
             --preset "macos-${{ matrix.target }}-release" \
             --target vgmtrans vgmtrans-shell
 
       - name: "Install project"
+        working-directory: ${{ env.SRC }}
         run: |
           export DESTDIR=$PWD/"build/macos-${{ matrix.target }}/dist"
           cmake --build --preset "macos-${{ matrix.target }}-release" --target install
 
-      - name: "Checkout create-dmg"
-        uses: actions/checkout@v7.0.1
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
         with:
-          repository: create-dmg/create-dmg
-          path: "./build/macos-${{ matrix.target }}/create-dmg"
-          ref: v1.3.0
-          show-progress: false
+          enable-cache: false
 
       - name: Build macOS DMG
         shell: bash
-        working-directory: "build/macos-${{ matrix.target }}/"
+        working-directory: ${{ env.SRC }}
+        env:
+          # Pinned, because another version could write different bytes
+          THATSALOTOFDMG: git+https://github.com/sykhro/thatsalotofdmg@5925070e8812cab6598f3825a3f828a0b9e87840
         run: |
-          ./create-dmg/create-dmg \
-            --no-internet-enable \
-            --volname "VGMTrans" \
-            --volicon "dist/usr/local/VGMTrans.app/Contents/Resources/appicon.icns" \
-            --background "${{ github.workspace }}/bin/dmg/bg.tif" \
-            --text-size 12 \
-            --window-pos 400 400 \
-            --window-size 700 400 \
+          DIST="build/macos-${{ matrix.target }}/dist/usr/local"
+          uvx --from "$THATSALOTOFDMG" thatsalotofdmg "$DIST" \
+            --output "build/macos-${{ matrix.target }}/${{ env.ARTIFACT_BASENAME }}.dmg" \
+            --name "VGMTrans" \
+            --volume-icon "$DIST/VGMTrans.app/Contents/Resources/appicon.icns" \
+            --background bin/dmg/bg.tif \
+            --geometry 700x400+400+400 \
             --icon-size 80 \
-            --icon "VGMTrans.app" 313 97 \
-            --hide-extension "VGMTrans.app" \
-            --app-drop-link 520 97 \
-            --add-file "Unblock & Sign" "${{ github.workspace }}/bin/dmg/selfsign" 313 280 \
-            --add-file "README.txt" "${{ github.workspace }}/bin/dmg/README.txt" 520 280 \
-            "${{ env.ARTIFACT_BASENAME }}.dmg" \
-            "dist/usr/local/"
+            --text-size 12 \
+            --link Applications=/Applications \
+            --file "Unblock & Sign=bin/dmg/selfsign" \
+            --file bin/dmg/README.txt \
+            --place VGMTrans.app=313,97 \
+            --place Applications=520,97 \
+            --place "Unblock & Sign=313,280" \
+            --place README.txt=520,280
 
-      - name: Generate artifact attestation
+      - &attest
+        name: Generate artifact attestation
         uses: actions/attest@v4.2.2
-        if: ${{ github.event_name == 'push' }}
+        if: ${{ github.event_name == 'push' && !endsWith(github.job, '-rebuild') }}
         with:
           subject-name: ${{ env.ARTIFACT_BASENAME }}
-          subject-path: "build/macos-${{ matrix.target }}/${{ env.ARTIFACT_BASENAME }}.dmg"
+          subject-path: ${{ env.ARTIFACT_PATH }}
 
-      - name: "Upload artifact"
+      - &upload
+        name: "Upload artifact"
+        uses: actions/upload-artifact@v7.0.2
+        if: ${{ !endsWith(github.job, '-rebuild') }}
+        with:
+          path: ${{ env.ARTIFACT_PATH }}
+          archive: false
+
+      # Lets the comparison name the functions that differ
+      - &keep-symbols
+        name: Keep the symbols
+        if: ${{ github.event_name == 'pull_request' }}
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            SYMBOLS="${ARTIFACT_PATH%.*}.debug"
+            # flatpak-builder strips the debug info to this file
+            cp flatpak_app/files/lib/debug/bin/vgmtrans.debug "$SYMBOLS"
+          else
+            SYMBOLS="${ARTIFACT_PATH%.*}.map"
+            cp "$(dirname "$ARTIFACT_PATH")/src/ui/qt/vgmtrans.map" "$SYMBOLS"
+          fi
+          echo "SYMBOLS=$SYMBOLS" >> "$GITHUB_ENV"
+
+      - &upload-symbols
+        name: Upload the symbols
+        uses: actions/upload-artifact@v7.0.2
+        if: ${{ github.event_name == 'pull_request' && !endsWith(github.job, '-rebuild') }}
+        with:
+          path: ${{ env.SYMBOLS }}
+          archive: false
+
+      - &download-original
+        name: Download the original artifact
+        uses: actions/download-artifact@v8.0.2
+        if: ${{ endsWith(github.job, '-rebuild') }}
+        with:
+          pattern: ${{ env.ARTIFACT_BASENAME }}.*
+          path: original
+          merge-multiple: true
+          skip-decompress: true
+
+      - &compare-with-original
+        name: Compare with the original artifact
+        if: ${{ endsWith(github.job, '-rebuild') }}
+        timeout-minutes: 15
+        shell: bash
+        run: python3 "$SRC/build-aux/compare-artifacts.py" "original/$(basename "$ARTIFACT_PATH")" "$ARTIFACT_PATH"
+
+      - &upload-rebuild
+        name: Upload the rebuilt artifact for inspection
+        if: ${{ failure() && endsWith(github.job, '-rebuild') }}
         uses: actions/upload-artifact@v7.0.2
         with:
-          path: "build/macos-${{ matrix.target }}/${{ env.ARTIFACT_BASENAME }}.dmg"
-          archive: false
+          name: rebuilt-${{ env.ARTIFACT_BASENAME }}
+          path: |
+            ${{ env.ARTIFACT_PATH }}
+            ${{ env.SYMBOLS }}
+          retention-days: 7
+
+  macos-rebuild:
+    name: macOS 13.x+ (rebuild)
+    if: ${{ github.event_name == 'pull_request' }}
+    needs: [prepare, macos]
+    runs-on: macos-15
+    strategy: *macos-strategy
+    permissions: &rebuild-permissions
+      contents: read
+      actions: read
+    env: *macos-env
+    steps: *macos-steps
+
   linux:
     needs: prepare
     runs-on: ubuntu-24.04
-    container:
+    container: &flatpak-container
       image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.11
       options: --privileged
       # Some hosted runners reject renaming image-layer directories, which breaks
@@ -166,24 +252,25 @@ jobs:
       id-token: write
       contents: read
       attestations: write
-    env:
+    env: &linux-env
+      SRC: ${{ endsWith(github.job, '-rebuild') && 'rebuild' || '.' }}
       ARTIFACT_BASENAME: ${{ format('VGMTrans-Linux-x86_64-{0}', needs.prepare.outputs.artifact_label) }}
+      ARTIFACT_PATH: ${{ format('VGMTrans-Linux-x86_64-{0}.flatpak', needs.prepare.outputs.artifact_label) }}
       VGMTRANS_WARNINGS_AS_ERRORS: ON
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          submodules: recursive
-          show-progress: false
+    steps: &linux-steps
+      - *checkout
 
       - name: "Build Flatpak"
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6.8
         with:
           bundle: ${{ env.ARTIFACT_BASENAME }}.flatpak
-          manifest-path: build-aux/flatpak/io.github.vgmtrans.vgmtrans.yaml
+          manifest-path: ${{ env.SRC }}/build-aux/flatpak/io.github.vgmtrans.vgmtrans.yaml
+          cache: ${{ !endsWith(github.job, '-rebuild') }}
           cache-key: flatpak-builder-${{ github.sha }}
           upload-artifact: false
 
       - name: Run linter
+        if: ${{ !endsWith(github.job, '-rebuild') }}
         run: |
           flatpak install -y flathub org.flatpak.Builder
           flatpak run --command=flatpak-builder-lint org.flatpak.Builder \
@@ -197,23 +284,28 @@ jobs:
             repo repo
         shell: bash
 
-      - name: Generate artifact attestation
-        uses: actions/attest@v4.2.2
-        if: ${{ github.event_name == 'push' }}
-        with:
-          subject-name: ${{ env.ARTIFACT_BASENAME }}
-          subject-path: "${{ env.ARTIFACT_BASENAME }}.flatpak"
+      - *attest
+      - *upload
+      - *keep-symbols
+      - *upload-symbols
+      - *download-original
+      - *compare-with-original
+      - *upload-rebuild
 
-      - name: "Upload artifact"
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          path: ${{ env.ARTIFACT_BASENAME }}.flatpak
-          archive: false
+  linux-rebuild:
+    if: ${{ github.event_name == 'pull_request' }}
+    needs: [prepare, linux]
+    runs-on: ubuntu-24.04
+    container: *flatpak-container
+    name: Linux, x64 (rebuild)
+    permissions: *rebuild-permissions
+    env: *linux-env
+    steps: *linux-steps
 
   windows:
     needs: prepare
     runs-on: windows-2022
-    strategy:
+    strategy: &windows-strategy
       matrix:
         # We don't want to ship two Windows builds to users and clang performance is superior.
         # Keep MSVC coverage for pull requests only.
@@ -222,13 +314,13 @@ jobs:
       id-token: write
       contents: read
       attestations: write
-    env:
-      PACKAGE_FILE_NAME: ${{ format('VGMTrans-Windows-{0}-{1}', matrix.target == 'x64-clang' && 'x64' || 'x64-msvc', needs.prepare.outputs.artifact_label) }}
-    steps:
-       - uses: actions/checkout@v7.0.1
-         with:
-          submodules: recursive
-          show-progress: false
+    env: &windows-env
+      SRC: ${{ endsWith(github.job, '-rebuild') && 'rebuild' || '.' }}
+      ARTIFACT_BASENAME: ${{ format('VGMTrans-Windows-{0}-{1}', matrix.target == 'x64-clang' && 'x64' || 'x64-msvc', needs.prepare.outputs.artifact_label) }}
+      ARTIFACT_PATH: ${{ format('{0}/build/win-{1}/VGMTrans-Windows-{2}-{3}.zip', endsWith(github.job, '-rebuild') && 'rebuild' || '.', matrix.target, matrix.target == 'x64-clang' && 'x64' || 'x64-msvc', needs.prepare.outputs.artifact_label) }}
+    steps: &windows-steps
+       - *checkout
+       - *source-date-epoch
 
        - name: "Source vcvars for ${{ matrix.target }}"
          if: ${{ !contains(matrix.target, '-clang') }}
@@ -259,6 +351,7 @@ jobs:
            modules: 'all'
 
        - name: "Prepare build"
+         working-directory: ${{ env.SRC }}
          run: |
           # Force to have a flat install package layout.
           # Windows users get frightened at the sight of GNU directories.
@@ -271,31 +364,38 @@ jobs:
             -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}/dist" `
             -DCMAKE_INSTALL_BINDIR="." `
             -DCMAKE_INSTALL_LIBDIR="lib" `
-            -DCPACK_PACKAGE_FILE_NAME="${{ env.PACKAGE_FILE_NAME }}"
+            -DCPACK_PACKAGE_FILE_NAME="${{ env.ARTIFACT_BASENAME }}"
 
        - name: "Build project"
+         working-directory: ${{ env.SRC }}
          run: |
            cmake --build `
             --preset win-${{ matrix.target }}-release `
             --target vgmtrans vgmtrans-shell
 
        - name: "Package project"
+         working-directory: ${{ env.SRC }}
          run: |
            cmake --build `
             --preset win-${{ matrix.target }}-release `
             --target package
 
-       - name: Generate artifact attestation
-         uses: actions/attest@v4.2.2
-         if: ${{ github.event_name == 'push' }}
-         with:
-           subject-path: "build/win-${{ matrix.target }}/${{ env.PACKAGE_FILE_NAME }}.zip"
+       - *attest
+       - *upload
+       - *keep-symbols
+       - *upload-symbols
+       - *download-original
+       - *compare-with-original
+       - *upload-rebuild
 
-       - name: "Upload artifact"
-         uses: actions/upload-artifact@v7.0.2
-         with:
-           path: "build/win-${{ matrix.target }}/${{ env.PACKAGE_FILE_NAME }}.zip"
-           archive: false
+  windows-rebuild:
+    if: ${{ github.event_name == 'pull_request' }}
+    needs: [prepare, windows]
+    runs-on: windows-2022
+    strategy: *windows-strategy
+    permissions: *rebuild-permissions
+    env: *windows-env
+    steps: *windows-steps
 
   release:
     name: Draft release

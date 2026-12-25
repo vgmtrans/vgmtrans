@@ -19,7 +19,7 @@ QtVGMRoot qtVGMRoot;
 
 std::filesystem::path QtVGMRoot::UI_getResourceDirPath() {
   std::filesystem::path appDir = std::filesystem::path(QApplication::applicationDirPath().toStdWString());
-  const auto hasMameJson = [](const std::filesystem::path& dirPath) {
+  [[maybe_unused]] const auto hasMameJson = [](const std::filesystem::path& dirPath) {
     std::error_code ec;
     return std::filesystem::exists(dirPath / "mame_roms.json", ec) && !ec;
   };
@@ -35,13 +35,6 @@ std::filesystem::path QtVGMRoot::UI_getResourceDirPath() {
   std::filesystem::path dataDir = std::filesystem::path(VGMTRANS_DATA_DIR);
   if (hasMameJson(dataDir)) {
     return dataDir;
-  }
-#endif
-
-#if defined(DEV_ENV_BUILD_TREE)
-  std::filesystem::path devDir = std::filesystem::path(DEV_ENV_BUILD_TREE);
-  if (hasMameJson(devDir)) {
-    return devDir;
   }
 #endif
 

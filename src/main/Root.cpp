@@ -449,12 +449,5 @@ std::filesystem::path VGMRoot::UI_getResourceDirPath() {
   }
 #endif
 
-#if defined(DEV_ENV_BUILD_TREE)
-  std::filesystem::path devDir = std::filesystem::path(DEV_ENV_BUILD_TREE);
-  if (std::filesystem::exists(devDir / "mame_roms.json")) {
-    return devDir;
-  }
-#endif
-
   return std::filesystem::current_path();
 }
