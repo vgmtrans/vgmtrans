@@ -10,7 +10,9 @@
 #include "base/Types.h"
 #include "LogManager.h"
 
+#include <algorithm>
 #include <bitset>
+#include <cstdlib>
 
 #include "spdlog/fmt/fmt.h"
 
@@ -20,6 +22,12 @@ using namespace std;
 
 static const u16 DELTA_TIME_TABLE[] = { 192, 96, 48, 24, 12, 6, 3, 32, 16, 8, 4 };
 static constexpr u8 NOTE_VELOCITY = 127;
+
+// The driver reads expression as a signed byte. A negative value inverts the phase, which MIDI can't
+// express, so only its magnitude matters here.
+static u8 expressionLevel(u8 raw) {
+  return static_cast<u8>(std::min(std::abs(static_cast<s8>(raw)), 127));
+}
 
 AkaoSeq::AkaoSeq(RawFile *file, u32 offset, AkaoPs1Version version, std::string name)
     : VGMSeq(AkaoFormat::name, file, offset, 0, std::move(name)), seq_id(0), version_(version),
@@ -715,7 +723,7 @@ bool AkaoTrack::readEvent() {
       break;
 
     case EVENT_EXPRESSION: {
-      const u8 expression = readByte(curOffset++);
+      const u8 expression = expressionLevel(readByte(curOffset++));
       addExpression(beginOffset, curOffset - beginOffset, expression);
       break;
     }
@@ -723,7 +731,7 @@ bool AkaoTrack::readEvent() {
     case EVENT_EXPRESSION_FADE: {
       const u8 raw_length = readByte(curOffset++);
       const u16 length = raw_length == 0 ? 256 : raw_length;
-      const u8 expression = readByte(curOffset++);
+      const u8 expression = expressionLevel(readByte(curOffset++));
       addExpressionSlide(beginOffset, curOffset - beginOffset, length, expression);
       break;
     }
