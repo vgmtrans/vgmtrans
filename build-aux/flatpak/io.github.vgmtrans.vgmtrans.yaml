@@ -1,7 +1,8 @@
 app-id: io.github.vgmtrans.vgmtrans
 runtime: org.kde.Platform
-# Keep this branch aligned with the KDE builder image in .github/workflows/build.yml.
-runtime-version: '6.11'
+# If there's a KDE builder image for this version, use it in .github/workflows/build.yml.
+# With an older one, the build downloads the runtime from Flathub instead.
+runtime-version: '6.12'
 sdk: org.kde.Sdk
 command: vgmtrans
 finish-args:
