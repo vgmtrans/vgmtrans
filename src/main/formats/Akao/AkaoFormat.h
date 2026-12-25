@@ -23,8 +23,7 @@ public:
       : VGMColl(std::move(name)) {}
 
   bool loadMain() override;
-  std::tuple<std::unordered_map<u32, AkaoArt *>, std::unordered_map<u32, int>,
-             std::unordered_map<u32, AkaoSampColl *>>
+  std::tuple<std::unordered_map<u32, AkaoArt *>, std::unordered_map<u32, AkaoSampColl *>>
   mapSampleCollections() const;
 };
 

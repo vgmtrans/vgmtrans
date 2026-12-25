@@ -111,16 +111,8 @@ void AkaoInstrSet::useColl(const VGMColl* coll) {
     return;
   }
 
-  const auto* akaoColl = dynamic_cast<const AkaoColl*>(coll);
-  if (akaoColl == nullptr) {
-    return;
-  }
-
-  auto mappings = akaoColl->mapSampleCollections();
-  auto& artIdToSampleNumMap = std::get<1>(mappings);
-
   for (auto* vgmsampcoll : coll->sampColls()) {
-    const auto* sampcoll = dynamic_cast<const AkaoSampColl*>(vgmsampcoll);
+    auto* sampcoll = dynamic_cast<AkaoSampColl*>(vgmsampcoll);
     if (sampcoll == nullptr) {
       continue;
     }
@@ -136,9 +128,8 @@ void AkaoInstrSet::useColl(const VGMColl* coll) {
                          sampcoll->sample(static_cast<size_t>(art->sample_num))->dataLength - art->loop_point);
       }
 
-      if (auto itSampleNum = artIdToSampleNumMap.find(art->artID); itSampleNum != artIdToSampleNumMap.end()) {
-        rgn->setSampNum(itSampleNum->second);
-      }
+      rgn->sampCollPtr = sampcoll;
+      rgn->setSampNum(art->sample_num);
 
       psxConvADSR<AkaoRgn>(rgn, art->ADSR1, art->ADSR2, false);
       rgn->unityKey = art->unityKey;
