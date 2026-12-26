@@ -10,6 +10,7 @@
 #include "base/Types.h"
 #include "ScaleConversion.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include <spdlog/fmt/fmt.h>
@@ -583,9 +584,15 @@ void AkaoSnesTrack::resetVars() {
 
   octave = 6;
   onetimeDuration = 0;
+  durationRate = 0;
+  tiedLength = 0;
+  heldLength = 0;
+  tieBroken = false;
   loopLevel = 0;
   slur = false;
   legato = false;
+  slurStart = 0;
+  legatoStart = 0;
   percussion = false;
   nonPercussionProgram = 0;
   jumpActivatedByMainCpu = true; // it should be false in the actual driver, but for convenience
@@ -601,6 +608,58 @@ void AkaoSnesTrack::onTickBegin() {
   updateTremoloFade();
   updatePitchSlide();
   updatePitchEnvelope();
+}
+
+// FF4 releases a note 1 tick before its end, the later drivers 2 ticks before.
+u32 AkaoSnesTrack::releaseGate() const {
+  return static_cast<AkaoSnesSeq*>(parentSeq)->version == AKAOSNES_V1 ? 1 : 2;
+}
+
+// Ticks sounded from the start of a note to the end of its latest part, which is
+// `len` long and follows `earlier` ticks of the same note.
+u32 AkaoSnesTrack::soundingTicks(u32 len, u32 earlier) const {
+  if (slur || legato) {
+    return earlier + len;
+  }
+
+  // The drivers test for exactly the gate count, so a shorter part is held to its end.
+  u32 gate = releaseGate();
+  u32 gated = earlier + (len > gate ? len - gate : len);
+  if (durationRate == 0) {
+    return gated;
+  }
+
+  // FF4's duration rate applies to the note and all its ties.
+  u32 total = earlier + len;
+  u32 shortened = total * (durationRate * 256 / 100) / 256;
+  u32 rated = shortened == 0 ? total : std::max<u32>(shortened, 2) - 1;
+  return std::min(rated, gated);
+}
+
+bool AkaoSnesTrack::looksAheadForSlurEnd() const {
+  AkaoSnesMinorVersion minorVersion = static_cast<AkaoSnesSeq*>(parentSeq)->minorVersion;
+  return minorVersion == AKAOSNES_V4_FF6 || minorVersion == AKAOSNES_V4_CT;
+}
+
+// FF6 and CT release the last note of a slur as usual.
+void AkaoSnesTrack::releaseSlurredNote() {
+  if (looksAheadForSlurEnd() && heldLength > releaseGate()) {
+    limitPrevDurNoteEnd(getTime() - releaseGate());
+  }
+  heldLength = 0;
+}
+
+// FF6 and CT also end a slur or legato at a rest or patch change, unless it began
+// just before, on the same tick.
+void AkaoSnesTrack::endSlurAtRestOrPatchChange() {
+  if (!looksAheadForSlurEnd()) {
+    return;
+  }
+  slur = slur && slurStart == getTime();
+  legato = legato && legatoStart == getTime();
+  if (!slur && !legato) {
+    releaseSlurredNote();
+  }
 }
 
 bool AkaoSnesTrack::readEvent(void) {
@@ -673,12 +732,12 @@ bool AkaoSnesTrack::readEvent(void) {
         onetimeDuration = 0;
       }
 
-      u8 dur = len;
-      if (!slur && !legato) {
-        dur = (dur > 2) ? dur - 2 : 1;
-      }
-
       if (noteIndex < 12) {
+        u32 dur = soundingTicks(len, 0);
+        tiedLength = len;
+        tieBroken = false;
+        heldLength = (slur || legato) ? len : 0;
+
         u8 note = octave * 12 + noteIndex;
         beginNotePitch(note, !percussion);
         beginPendingPitchSlide();
@@ -699,11 +758,20 @@ bool AkaoSnesTrack::readEvent(void) {
       }
       else if (noteIndex == parentSeq->STATUS_NOTEINDEX_TIE) {
         beginPendingPitchSlide();
-        makePrevDurNoteEnd(getTime() + dur);
+        u32 dur = 0;
+        if (!tieBroken) {
+          u32 end = getTime() - tiedLength + soundingTicks(len, tiedLength);
+          makePrevDurNoteEnd(end);
+          dur = end > getTime() ? end - getTime() : 0;
+          heldLength = (slur || legato) ? len : 0;
+        }
         addTie(beginOffset, curOffset - beginOffset, dur, "Tie", desc);
+        tiedLength += len;
         addTime(len);
       }
       else {
+        endSlurAtRestOrPatchChange();
+        tiedLength = 0;
         addRest(beginOffset, curOffset - beginOffset, len);
       }
 
@@ -1015,6 +1083,14 @@ bool AkaoSnesTrack::readEvent(void) {
       u8 newProg = readByte(curOffset++);
       addProgramChange(beginOffset, curOffset - beginOffset, newProg);
       nonPercussionProgram = newProg;
+
+      endSlurAtRestOrPatchChange();
+
+      // CT's look-ahead takes the operand for a note: the previous note is released
+      // and a following tie is silent.
+      if (parentSeq->minorVersion == AKAOSNES_V4_CT) {
+        tieBroken = true;
+      }
       break;
     }
 
@@ -1043,6 +1119,7 @@ bool AkaoSnesTrack::readEvent(void) {
       if (rate == 0 || rate == 100) {
         rate = 100;
       }
+      durationRate = rate == 100 ? 0 : rate;
 
       addGenericEvent(beginOffset,
                       curOffset - beginOffset,
@@ -1166,6 +1243,7 @@ bool AkaoSnesTrack::readEvent(void) {
                       desc,
                       Type::ChangeState);
       slur = true;
+      slurStart = getTime();
       break;
     }
 
@@ -1176,6 +1254,9 @@ bool AkaoSnesTrack::readEvent(void) {
                       desc,
                       Type::ChangeState);
       slur = false;
+      if (!legato) {
+        releaseSlurredNote();
+      }
       break;
     }
 
@@ -1186,6 +1267,7 @@ bool AkaoSnesTrack::readEvent(void) {
                       desc,
                       Type::ChangeState);
       legato = true;
+      legatoStart = getTime();
       break;
     }
 
@@ -1196,6 +1278,9 @@ bool AkaoSnesTrack::readEvent(void) {
                       desc,
                       Type::ChangeState);
       legato = false;
+      if (!slur) {
+        releaseSlurredNote();
+      }
       break;
     }
 
@@ -1235,6 +1320,7 @@ bool AkaoSnesTrack::readEvent(void) {
     }
 
     case EVENT_END: {
+      releaseSlurredNote();
       addEndOfTrack(beginOffset, curOffset - beginOffset);
       bContinue = false;
       break;
