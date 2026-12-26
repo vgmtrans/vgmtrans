@@ -447,7 +447,7 @@ void AkaoSeq::LoadEventMap()
     sub_event_map[0x08] = EVENT_LOOP_BRANCH;
     sub_event_map[0x09] = EVENT_LOOP_BREAK;
     sub_event_map[0x0a] = EVENT_PROGCHANGE_NO_ATTACK;
-    sub_event_map[0x0b] = EVENT_UNIMPLEMENTED; // Same as 0xFC 0x0B in former version. Aside from that, it seems that Chrono Cross assigns a different operation for this opcode than other games
+    sub_event_map[0x0b] = EVENT_FC_0B;
     sub_event_map[0x0c] = EVENT_UNIMPLEMENTED; // Formerly used in Chocobo Dungeon but not implemented in this later version. Aside from that, Vagrant Story uses this opcode for a different operation (See 0x8001B70C)
     sub_event_map[0x0d] = EVENT_UNIMPLEMENTED; // Formerly used in Chocobo Dungeon but not implemented in this later version
     sub_event_map[0x0e] = EVENT_FC_0E;
@@ -501,7 +501,11 @@ void AkaoSeq::LoadEventMap()
     sub_event_map[0x08] = EVENT_LOOP_BRANCH;
     sub_event_map[0x09] = EVENT_LOOP_BREAK;
     sub_event_map[0x0a] = EVENT_PROGCHANGE_NO_ATTACK;
-    sub_event_map[0x0b] = EVENT_UNIMPLEMENTED; // Same as 0xFC 0x0B in former version. Aside from that, it seems that Chrono Cross assigns a different operation for this opcode than other games
+    // Chrono Cross assigns a different operation with fewer operands to this opcode. It is the only game
+    // known to use it in a song, so sequences without a tag are read the Chrono Cross way.
+    sub_event_map[0x0b] = (rawFile()->tag.album.empty() || rawFile()->tag.album == "Chrono Cross")
+      ? EVENT_FE_0B_CHRONO_CROSS
+      : EVENT_FC_0B;
     sub_event_map[0x0c] = EVENT_UNIMPLEMENTED; // Generally not implemented, but Vagrant Story uses this opcode for a different operation from the former version (See 0x8001B70C)
     sub_event_map[0x0d] = EVENT_UNIMPLEMENTED;
     sub_event_map[0x0e] = EVENT_PATTERN;
@@ -1425,6 +1429,22 @@ bool AkaoTrack::readEvent() {
 
     case EVENT_ALTERNATE_VOICE_OFF: {
       addGenericEvent(beginOffset, curOffset - beginOffset, "Alternate Voice Off", "", Type::Misc);
+      break;
+    }
+
+    case EVENT_FC_0B: {
+      // Two relative offsets
+      curOffset += 4;
+      addUnknown(beginOffset, curOffset - beginOffset);
+      logUnknownEvent(beginOffset);
+      break;
+    }
+
+    case EVENT_FE_0B_CHRONO_CROSS: {
+      // Chrono Cross - Life - Faraway Promise
+      curOffset++;
+      addUnknown(beginOffset, curOffset - beginOffset);
+      logUnknownEvent(beginOffset);
       break;
     }
 
