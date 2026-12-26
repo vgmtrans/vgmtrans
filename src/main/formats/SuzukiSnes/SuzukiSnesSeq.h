@@ -114,6 +114,14 @@ class SuzukiSnesTrack
   bool percussion;
   u8 nonPercussionProgram;
 
+  u32 soundingTicks(u32 dur) const;
+  void releaseSlurredNote();
+
+  u8 durationRate;  // note length in 16ths, with special values
+  bool slur;
+  u32 heldTicks;    // how much a slur lengthens the last note or tie
+  bool resting;     // a rest came after the last note
+
   u8 loopLevel;
   u8 loopCount[SUZUKISNES_LOOP_LEVEL_MAX];
   u16 loopStart[SUZUKISNES_LOOP_LEVEL_MAX];
