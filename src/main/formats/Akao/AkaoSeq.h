@@ -227,6 +227,10 @@ class AkaoTrack final
  protected:
   bool slur;
   bool legato;
+  u32 slur_start;             // tick of the last slur on
+  u32 legato_start;           // tick of the last legato on
+  u8 held_length;             // length of the last note or tie if it is held to its end, else 0
+  bool held_length_explicit;  // that length did not come from the table
   bool portamento;
   bool drum;
   u32 pattern_return_offset;
@@ -242,5 +246,7 @@ class AkaoTrack final
 
  private:
   void logUnknownEvent(u32 beginOffset) const;
+  void releaseHeldNote();
+  void endSlur();
   [[nodiscard]] bool anyUnvisitedJumpDestinations();
 };

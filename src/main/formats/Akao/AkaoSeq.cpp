@@ -536,6 +536,10 @@ void AkaoTrack::resetVars() {
 
   slur = false;
   legato = false;
+  slur_start = 0;
+  legato_start = 0;
+  held_length = 0;
+  held_length_explicit = false;
   portamento = false;
   drum = false;
 
@@ -552,6 +556,26 @@ void AkaoTrack::resetVars() {
   tuning = 0;
 
   conditional_jump_destinations.clear();
+}
+
+// The drivers release a note 2 ticks before its end. They test for exactly that count, so a
+// shorter note is held to its end.
+static constexpr u8 RELEASE_TICKS = 2;
+
+void AkaoTrack::releaseHeldNote() {
+  if (held_length > RELEASE_TICKS)
+    limitPrevDurNoteEnd(getTime() - RELEASE_TICKS);
+  held_length = 0;
+}
+
+// When a note starts, the driver looks ahead to the next one and clears slur and legato if it
+// passes an event that ends them, so the last note of a slur is released early like any other.
+// A slur that began after the last note is not affected.
+void AkaoTrack::endSlur() {
+  slur = slur && slur_start == getTime();
+  legato = legato && legato_start == getTime();
+  if (!slur && !legato)
+    releaseHeldNote();
 }
 
 bool AkaoTrack::readEvent() {
@@ -574,6 +598,7 @@ bool AkaoTrack::readEvent() {
     const bool op_note = !op_rest && !op_tie;
     const auto delta_time_from_op = static_cast<u8>(DELTA_TIME_TABLE[note_byte % 11]);
 
+    const bool explicit_length = op_note_with_length || use_one_time_delta_time || delta_time_overwrite != 0;
     u8 delta_time = 0;
     if (op_note_with_length)
       delta_time = readByte(curOffset++);
@@ -586,9 +611,11 @@ bool AkaoTrack::readEvent() {
     if (delta_time == 0)
       delta_time = delta_time_from_op;
 
+    // If a tie follows, it moves the end of the note.
+    const bool held = slur || legato;
     u8 dur = delta_time;
-    if (version < AkaoPs1Version::VERSION_3_0 && !slur && !legato) // and the next note event is not op_tie
-      dur = static_cast<u8>(max(static_cast<int>(dur) - 2, 0));
+    if (!held && dur > RELEASE_TICKS)
+      dur -= RELEASE_TICKS;
 
     last_delta_time = delta_time;
 
@@ -608,17 +635,27 @@ bool AkaoTrack::readEvent() {
         addPortamentoControlNoItem(prevKey);
       }
       addNoteByDur(beginOffset, curOffset - beginOffset, key, NOTE_VELOCITY, dur);
+      held_length = held ? delta_time : 0;
+      held_length_explicit = explicit_length;
       addTime(delta_time);
     }
     else if (op_tie)
     {
       makePrevDurNoteEnd(getTime() + dur);
+      held_length = held ? delta_time : 0;
+      held_length_explicit = explicit_length;
       addTime(delta_time);
       auto desc = fmt::format("Length: {}  Duration: {}", delta_time, dur);
       addTie(beginOffset, curOffset - beginOffset, dur, "Tie", desc);
     }
     else // rest
     {
+      // 0xFD does not end a slur, but a note with an explicit length is released before it.
+      if (!op_note_with_length)
+        endSlur();
+      else if (held_length_explicit)
+        releaseHeldNote();
+      held_length = 0;
       addRest(beginOffset, curOffset - beginOffset, delta_time);
     }
   }
@@ -652,6 +689,7 @@ bool AkaoTrack::readEvent() {
 
     switch (event) {
     case EVENT_END:
+      endSlur();
       addEndOfTrack(beginOffset, curOffset - beginOffset);
       return false;
 
@@ -983,16 +1021,18 @@ bool AkaoTrack::readEvent() {
     case EVENT_RESET_VOICE_EFFECTS:
       // Reset noise, FM modulation, reverb, etc.
       addGenericEvent(beginOffset, curOffset - beginOffset, "Reset Voice Effects", "", Type::ChangeState);
+      endSlur();
       break;
 
     case EVENT_SLUR_ON:
       addGenericEvent(beginOffset, curOffset - beginOffset, "Slur On (No Key Off, No Retrigger)", "", Type::ChangeState);
       slur = true;
+      slur_start = getTime();
       break;
 
     case EVENT_SLUR_OFF:
       addGenericEvent(beginOffset, curOffset - beginOffset, "Slur Off", "", Type::ChangeState);
-      slur = false;
+      endSlur();
       break;
 
     case EVENT_NOISE_ON_DELAY_TOGGLE: {
@@ -1013,12 +1053,16 @@ bool AkaoTrack::readEvent() {
 
     case EVENT_LEGATO_ON:
       addGenericEvent(beginOffset, curOffset - beginOffset, "Legato On (No Key Off)", "", Type::ChangeState);
-      legato = true;
+      // The later drivers ignore this in songs.
+      if (version < AkaoPs1Version::VERSION_3_0) {
+        legato = true;
+        legato_start = getTime();
+      }
       break;
 
     case EVENT_LEGATO_OFF:
       addGenericEvent(beginOffset, curOffset - beginOffset, "Legato Off", "", Type::ChangeState);
-      legato = false;
+      endSlur();
       break;
 
     case EVENT_PITCH_MOD_ON_DELAY_TOGGLE: {
@@ -1096,6 +1140,7 @@ bool AkaoTrack::readEvent() {
       addGenericEvent(beginOffset, curOffset - beginOffset, "Portamento Off", "", Type::Portamento);
       addPortamentoNoItem(false);
       portamento = false;
+      endSlur();
       break;
     }
 
