@@ -5,6 +5,8 @@
 
 #include "spdlog/fmt/fmt.h"
 
+#include <algorithm>
+
 DECLARE_FORMAT(SuzukiSnes);
 
 static constexpr int MAX_TRACKS = 8;
@@ -235,6 +237,40 @@ void SuzukiSnesTrack::resetVars() {
   infiniteLoopPoint = 0;
   percussion = false;
   nonPercussionProgram = 0;
+  // Seiken Densetsu 3 starts with the rate off, the later drivers with 15.
+  durationRate = static_cast<SuzukiSnesSeq*>(parentSeq)->version == SUZUKISNES_SD3 ? 0 : 15;
+  slur = false;
+  heldTicks = 0;
+  resting = false;
+}
+
+// Ticks that a note, or the last tie of a note, sounds before the driver releases it.
+u32 SuzukiSnesTrack::soundingTicks(u32 dur) const {
+  if (dur <= 1) {
+    return dur;
+  }
+
+  // The driver swaps the nibbles of the rate, multiplies, and keeps the high byte.
+  u32 multiplier = ((durationRate << 4) | (durationRate >> 4)) & 0xff;
+  if (static_cast<SuzukiSnesSeq*>(parentSeq)->version == SUZUKISNES_SD3) {
+    // The counter starts at the length minus 1.
+    u32 longest = dur - 1;
+    return durationRate == 0 ? longest : std::min(longest * multiplier / 256 + 1, longest);
+  }
+
+  switch (durationRate) {
+    case 0: return dur;
+    case 15: return dur - 1;
+    default: return std::min(dur * multiplier / 256 + 1, dur);
+  }
+}
+
+// The driver looks ahead to the next note, so the last note of a slur is released as usual.
+void SuzukiSnesTrack::releaseSlurredNote() {
+  if (heldTicks != 0) {
+    limitPrevDurNoteEnd(getTime() - heldTicks);
+    heldTicks = 0;
+  }
 }
 
 bool SuzukiSnesTrack::readEvent() {
@@ -313,22 +349,32 @@ bool SuzukiSnesTrack::readEvent() {
         dur = SuzukiSnesSeq::NOTE_DUR_TABLE[durIndex];
       }
 
+      u32 sounding = slur ? dur : soundingTicks(dur);
+
       if (noteIndex < 12) {
         u8 note = octave * 12 + noteIndex;
 
         if (percussion) {
-          addNoteByDur(beginOffset, curOffset - beginOffset, noteIndex + SuzukiSnesDrumKitRgn::KEY_BIAS - transpose, NOTE_VELOCITY, dur, "Percussion Note with Duration");
+          addNoteByDur(beginOffset, curOffset - beginOffset, noteIndex + SuzukiSnesDrumKitRgn::KEY_BIAS - transpose, NOTE_VELOCITY, sounding, "Percussion Note with Duration");
         } else {
-          addNoteByDur(beginOffset, curOffset - beginOffset, note, NOTE_VELOCITY, dur);
+          addNoteByDur(beginOffset, curOffset - beginOffset, note, NOTE_VELOCITY, sounding);
         }
+        heldTicks = slur ? dur - soundingTicks(dur) : 0;
+        resting = false;
         addTime(dur);
       }
       else if (noteIndex == 13) {
-        makePrevDurNoteEnd(getTime() + dur);
-        addTie(beginOffset, curOffset - beginOffset, dur, "Tie", desc);
+        // A tie after a rest is silent.
+        if (!resting) {
+          makePrevDurNoteEnd(getTime() + sounding);
+          heldTicks = slur ? dur - soundingTicks(dur) : 0;
+        }
+        addTie(beginOffset, curOffset - beginOffset, resting ? 0 : sounding, "Tie", desc);
         addTime(dur);
       }
       else {
+        releaseSlurredNote();
+        resting = true;
         addRest(beginOffset, curOffset - beginOffset, dur);
       }
 
@@ -429,6 +475,10 @@ bool SuzukiSnesTrack::readEvent() {
 
     case EVENT_END: {
       // TODO: add "return from SFX" handler
+      // The later drivers look for the next note at the loop point.
+      if (parentSeq->version == SUZUKISNES_SD3 || (infiniteLoopPoint & 0xff00) == 0) {
+        releaseSlurredNote();
+      }
       if ((infiniteLoopPoint & 0xff00) != 0) {
         bContinue = addLoopForever(beginOffset, curOffset - beginOffset);
         curOffset = infiniteLoopPoint;
@@ -573,9 +623,8 @@ bool SuzukiSnesTrack::readEvent() {
       }
 
       case EVENT_DURATION_RATE: {
-        // TODO: save duration rate and apply to note length
-        u8 newDurRate = readByte(curOffset++);
-        desc = fmt::format("Duration Rate: {:d}", newDurRate);
+        durationRate = readByte(curOffset++);
+        desc = fmt::format("Duration Rate: {:d}", durationRate);
         addGenericEvent(beginOffset, curOffset - beginOffset, "Duration Rate", desc, Type::DurationNote);
         break;
       }
@@ -745,11 +794,14 @@ bool SuzukiSnesTrack::readEvent() {
 
     case EVENT_SLUR_ON: {
       addGenericEvent(beginOffset, curOffset - beginOffset, "Slur On", desc, Type::Portamento);
+      slur = true;
       break;
     }
 
     case EVENT_SLUR_OFF: {
       addGenericEvent(beginOffset, curOffset - beginOffset, "Slur Off", desc, Type::Portamento);
+      slur = false;
+      releaseSlurredNote();
       break;
     }
 
