@@ -1343,10 +1343,11 @@ bool AkaoTrack::readEvent() {
 
       addGenericEvent(beginOffset, length, "Repeat Break", desc, Type::Misc);
 
-      if (loop_counter[loop_layer] + 1 == count)
+      // The driver leaves the loop only when it takes the jump
+      if (loop_counter[loop_layer] + 1 == count) {
         curOffset = dest;
-
-      loop_layer = (loop_layer - 1) & 3;
+        loop_layer = (loop_layer - 1) & 3;
+      }
       break;
     }
 
