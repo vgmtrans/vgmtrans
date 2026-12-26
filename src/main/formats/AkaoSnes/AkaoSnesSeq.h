@@ -189,9 +189,21 @@ public:
   void beginPendingPitchSlide();
   void updatePitchSlide();
 
+  u32 soundingTicks(u32 len, u32 earlier) const;
+  u32 releaseGate() const;
+  bool looksAheadForSlurEnd() const;
+  void releaseSlurredNote();
+  void endSlurAtRestOrPatchChange();
+
   u8 onetimeDuration;
+  u8 durationRate;   // V1 note length percentage, 0 = off
+  u32 tiedLength;    // length of the last note and its ties so far
+  u8 heldLength;     // length of the last note or tie if a slur or legato holds it, else 0
+  bool tieBroken;    // CT: a patch change released the note, so a tie is silent
   bool slur;
   bool legato;
+  u32 slurStart;     // tick of the last slur on
+  u32 legatoStart;   // tick of the last legato on
   bool percussion;
   u8 nonPercussionProgram;
   bool jumpActivatedByMainCpu;
